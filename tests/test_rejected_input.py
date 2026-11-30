@@ -238,11 +238,10 @@ def test_stray_token_is_an_unexpected_argument(notes_app: App, calls: list[str],
     assert calls == []
     assert result.json()["field_errors"] == [
         {
-            "path": "",
             "code": "unexpected_argument",
             "message": "unexpected argument extra",
             "received": "extra",
-            "source": "flag",
+            "source": "positional",
         }
     ]
 
@@ -554,7 +553,7 @@ def test_unknown_command_lists_the_choices_at_its_level(
                 "message": f"unknown command {token}",
                 "received": token,
                 "allowed": allowed,
-                "source": "flag",
+                "source": "positional",
             }
         ],
     }
@@ -591,7 +590,6 @@ def test_missing_command_lists_the_choices_at_its_level(
                 "code": "missing",
                 "message": "a command is required",
                 "allowed": allowed,
-                "source": "flag",
             }
         ],
     }
