@@ -18,6 +18,7 @@ def _plain(outcome: Outcome) -> Outcome:
 _RICH_CASES = [
     ["info"],
     ["say", "--text", "done 42 [bold]x[/bold] :smile: " + "long " * 30],
+    ["say", "--text", "a\tb\r"],
     ["fail"],
     ["fail", "--priority", "x", "extra"],
 ]

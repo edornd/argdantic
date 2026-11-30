@@ -16,12 +16,12 @@ def resolve_format(flag: str | None, environ: Mapping[str, str]) -> tuple[Output
     """
     The output format of a run, and the error for an invalid value seen before the one that wins.
 
-    The flag comes first, then ARGD_FORMAT. A missing or empty value is skipped. The first valid value wins, and
-    with none the format is human.
+    The flag comes first, then ARGD_FORMAT. A missing value is skipped, and so is an empty ARGD_FORMAT, the shell
+    idiom for unsetting it. The first valid value wins, and with none the format is human.
     """
     rejected: InputRejected | None = None
-    for value, source in ((flag, "flag"), (environ.get("ARGD_FORMAT"), "env")):
-        if not value:
+    for value, source in ((flag, "flag"), (environ.get("ARGD_FORMAT") or None, "env")):
+        if value is None:
             continue
         try:
             return OutputFormat(value), rejected
@@ -48,7 +48,8 @@ def show_result(data: Any, output_format: OutputFormat) -> None:
     if output_format is OutputFormat.JSON:
         print(json.dumps(data))
     elif isinstance(data, str):
-        _write([(f"{data}\n", "")], sys.stdout)
+        # no rich: it expands tabs and drops control characters, and a plain string has no style to add
+        print(data)
     else:
         _write_json(data, sys.stdout)
 

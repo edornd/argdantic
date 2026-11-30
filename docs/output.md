@@ -6,7 +6,7 @@ Each run prints in one output format: `human`, the default, or `json`. The comma
 
 argdantic takes the first valid value from this list:
 
-1. `--format human` or `--format json`. `--json` is short for `--format json`.
+1. `--format human` or `--format json`. `--json` is short for `--format json`. If the flags appear more than once, the last one wins.
 2. The `ARGD_FORMAT` environment variable. An empty value counts as unset.
 3. `human`.
 

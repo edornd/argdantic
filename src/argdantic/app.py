@@ -543,15 +543,15 @@ class App:
             data = self._run(argv, parsed_args)
         except Exception as error:
             report = report_for(error)
-            show_error(report, self._format(parsed_args))
+            show_error(report, self._resolve_format(parsed_args)[0])
             raise SystemExit(report.exit_code) from None
         if data is not None:
-            show_result(data, self._format(parsed_args))
+            show_result(data, self._resolve_format(parsed_args)[0])
         raise SystemExit(ExitCode.OK)
 
     @staticmethod
-    def _format(parsed_args: argparse.Namespace) -> OutputFormat:
-        return resolve_format(getattr(parsed_args, "_format", None), os.environ)[0]
+    def _resolve_format(parsed_args: argparse.Namespace) -> tuple[OutputFormat, InputRejected | None]:
+        return resolve_format(getattr(parsed_args, "_format", None), os.environ)
 
     @staticmethod
     def _inputs(leaf: Leaf, parsed_args: argparse.Namespace) -> dict[str, Any]:
@@ -573,7 +573,7 @@ class App:
     def _run(self, argv: Sequence[str] | None, parsed_args: argparse.Namespace) -> Any:
         """The result dumped to JSON-compatible data, or None when there is nothing to print."""
         parsed_args, leftovers = self._parser().parse_known_args(argv, parsed_args)
-        _, format_error = resolve_format(getattr(parsed_args, "_format", None), os.environ)
+        _, format_error = self._resolve_format(parsed_args)
         if format_error is not None:
             raise format_error
         if not hasattr(parsed_args, "_leaf"):

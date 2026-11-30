@@ -93,6 +93,14 @@ def test_invalid_format_falls_through_to_human(
     )
 
 
+def test_empty_format_flag_is_invalid(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["--format=", "say"])
+
+    field_error = outcome.json()["field_errors"][0]
+    assert outcome.code == 2
+    assert (field_error["path"], field_error["received"], field_error["source"]) == ("format", "", "flag")
+
+
 def test_invalid_format_stops_the_command(run: Run, notes_app: App, calls: list[str]) -> None:
     outcome = run(notes_app, ["--format", "xml", "add"])
 
