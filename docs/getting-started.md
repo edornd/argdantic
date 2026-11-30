@@ -30,10 +30,20 @@ if __name__ == "__main__":
     app()
 ```
 
-Run the command by name. The result is the function's return value, printed as JSON on stdout:
+Run the command by name. The result is the function's return value, printed on stdout. A string prints as it is, and any other value prints as indented JSON:
 
 ```console
 $ python notes.py add --title milk --priority 2
+{
+  "title": "milk",
+  "priority": 2
+}
+```
+
+A program passes `--json` before the command name and gets one line of JSON:
+
+```console
+$ python notes.py --json add --title milk --priority 2
 {"title": "milk", "priority": 2}
 ```
 
@@ -51,11 +61,14 @@ options:
   --priority int  higher comes first. (default: 1)
 ```
 
-A wrong value prints an error instead of a result, and exits with code 2:
+A wrong value prints an error on stderr instead of a result, and exits with code 2:
 
 ```console
 $ python notes.py add --title milk --priority high
-{"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "field_errors": [{"path": "priority", "code": "int_parsing", "message": "Input should be a valid integer, unable to parse string as an integer", "received": "high", "source": "flag"}]}
+Error (VALIDATION_ERROR): invalid input
+  priority: Input should be a valid integer, unable to parse string as an integer (got "high", from flag)
 ```
+
+With `--json`, the error is a JSON document on stdout. [Output formats](output.md) describes both formats.
 
 `app()` reads `sys.argv`. To run it on a fixed list, pass it in: `app(["add", "--title", "milk"])`. Either way, `app()` exits the process with the run's exit code.

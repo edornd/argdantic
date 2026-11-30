@@ -1,6 +1,6 @@
 # Errors and exit codes
 
-A run prints exactly one JSON document on stdout: the result when it succeeds, an error when it fails. The exit code tells the two apart.
+With `--json` or `ARGD_FORMAT=json`, a run prints exactly one JSON document on stdout: the result when it succeeds, an error when it fails. The exit code tells the two apart. In the default `human` format, the error goes to stderr as text. [Output formats](output.md) describes both formats, and the examples on this page use `--json`.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -28,28 +28,28 @@ Each field error has these keys:
 | `expected` | string, optional | What the input should look like. |
 | `received` | any, optional | The value given. Omitted when the value is or holds a secret, see [Secrets](#secrets). |
 | `allowed` | list, optional | The accepted values: the choices of a `Literal` or an enum, the valid flags for an unknown flag, or the commands and groups for a command name. |
-| `source` | string, optional | Where the value came from: `flag` or `positional`. A command name and an unexpected argument are `positional`. Omitted for a missing parameter or command name. |
+| `source` | string, optional | Where the value came from: `flag`, `positional`, or `env` for `ARGD_FORMAT`. A command name and an unexpected argument are `positional`. Omitted for a missing parameter or command name. |
 
 ## Rejected input
 
 Invalid input gives `VALIDATION_ERROR` and exit code 2, with every problem listed at once. An unknown flag lists the flags the command accepts:
 
 ```console
-$ python notes.py add --title milk --colour red
+$ python notes.py --json add --title milk --colour red
 {"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "field_errors": [{"path": "colour", "code": "unknown_flag", "message": "unknown flag --colour", "received": "--colour", "allowed": ["--title", "--priority"], "source": "flag"}]}
 ```
 
 A value outside a `Literal` lists the accepted values:
 
 ```console
-$ python notes.py remove --title milk --scope everyone
+$ python notes.py --json remove --title milk --scope everyone
 {"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "field_errors": [{"path": "scope", "code": "literal_error", "message": "Input should be 'mine' or 'all'", "expected": "'mine' or 'all'", "received": "everyone", "allowed": ["mine", "all"], "source": "flag"}]}
 ```
 
 A flag given without its value gives `missing_value`. Parsing stops there, so this error is the only one reported:
 
 ```console
-$ python notes.py add --title
+$ python notes.py --json add --title
 {"code": "VALIDATION_ERROR", "message": "--title needs a value", "retryable": false, "field_errors": [{"path": "title", "code": "missing_value", "message": "a value is required", "received": "--title", "source": "flag"}]}
 ```
 
@@ -58,7 +58,7 @@ $ python notes.py add --title
 A command name that does not exist gives `COMMAND_NOT_FOUND` and exit code 2. The field error lists the commands and groups at that level of the CLI in `allowed`:
 
 ```console
-$ python cli.py notes ad
+$ python cli.py --json notes ad
 {"code": "COMMAND_NOT_FOUND", "message": "unknown command 'ad' in 'cli notes'", "retryable": false, "field_errors": [{"path": "command", "code": "unknown_command", "message": "unknown command ad", "received": "ad", "allowed": ["add"], "source": "positional"}]}
 ```
 
@@ -89,7 +89,7 @@ def remove(title: str) -> None:
 ```
 
 ```console
-$ python notes.py remove --title milk
+$ python notes.py --json remove --title milk
 {"code": "NOTE_NOT_FOUND", "message": "no note titled 'milk'", "retryable": false, "hint": "list notes to see the titles"}
 ```
 

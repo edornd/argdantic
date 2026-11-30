@@ -9,6 +9,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Commands: commands.md
+  - Output formats: output.md
   - Errors and exit codes: errors.md
 markdown_extensions:
   - admonition

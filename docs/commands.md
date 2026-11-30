@@ -55,7 +55,12 @@ $ notes tag --help
 usage: notes tag [-h] [--color str] LABEL [FILES ...]
 ...
 $ notes tag urgent a.md b.md --color red
-["urgent", "red", "a.md", "b.md"]
+[
+  "urgent",
+  "red",
+  "a.md",
+  "b.md"
+]
 ```
 
 - `Arg[T]` is required. With a default it is optional.
@@ -100,7 +105,12 @@ if __name__ == "__main__":
 
 ```console
 $ python trainctl.py train --cfg.optim.lr 0.5 --cfg.epochs 4
-{"optim": {"lr": 0.5}, "epochs": 4}
+{
+  "optim": {
+    "lr": 0.5
+  },
+  "epochs": 4
+}
 ```
 
 The command gets a `TrainConfig` with an `Optim` inside. An error on a nested field names its dotted path, for example `cfg.optim.lr`. `--help` lists the fields of each model in their own group, with their descriptions.
@@ -118,7 +128,12 @@ def train(cfg: Flat[TrainConfig], slurm: bool = False) -> TrainConfig:
 
 ```console
 $ python trainctl.py train --optim.lr 0.5 --epochs 4 --slurm
-{"optim": {"lr": 0.5}, "epochs": 4}
+{
+  "optim": {
+    "lr": 0.5
+  },
+  "epochs": 4
+}
 ```
 
 A type checker reads `Flat[TrainConfig]` as `TrainConfig`. The model validates as it does anywhere else. Its validators see the raw flag values, and its config applies only to it. Error paths leave out the parameter name, so `--optim.lr -1` reports `optim.lr`.
@@ -154,9 +169,13 @@ def launch(cluster: Cluster) -> Cluster:
 
 ```console
 $ TRAIN_NODES=4 python trainctl.py launch
-{"nodes": 4}
+{
+  "nodes": 4
+}
 $ TRAIN_NODES=4 python trainctl.py launch --cluster.nodes 8
-{"nodes": 8}
+{
+  "nodes": 8
+}
 ```
 
 - A default instance such as `cluster: Cluster = Cluster()` reads the environment once, when Python imports the module. Leave out the default to read it each time the command runs.
@@ -193,7 +212,7 @@ if __name__ == "__main__":
 
 ```console
 $ python cli.py notes add --title milk
-"milk"
+milk
 ```
 
 - Groups nest to any depth. Mount one group on another with `add`.
@@ -204,7 +223,7 @@ $ python cli.py notes add --title milk
 
 ## Results
 
-The return type hint decides how the result is serialised. With no return type hint, argdantic treats the result as `Any`. A pydantic model, a dataclass, a dict or a plain value prints as one JSON document on stdout. A command that returns `None` prints nothing. Exit code 0 means success.
+The return type hint decides how the result is serialised. With no return type hint, argdantic treats the result as `Any`. A pydantic model, a dataclass, a dict or a plain value prints on stdout, in the format that [Output formats](output.md) describes. A command that returns `None` prints nothing. Exit code 0 means success.
 
 ## Safety hints
 
