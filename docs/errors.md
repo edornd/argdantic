@@ -22,13 +22,13 @@ Each field error has these keys:
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `path` | string | The dotted name of the input, such as `priority`, or `command` for a command name. |
+| `path` | string, optional | The dotted name of the input, such as `priority`, or `command` for a command name. Omitted for an `unexpected_argument`, because no parameter takes that value. |
 | `code` | string | The error type: pydantic's own (`missing`, `int_parsing`, `literal_error`), or `unknown_flag`, `unexpected_argument`, `missing_value` and `unknown_command`. |
 | `message` | string | One line for the reader. |
 | `expected` | string, optional | What the input should look like. |
 | `received` | any, optional | The value given. Omitted when the value is or holds a secret, see [Secrets](#secrets). |
 | `allowed` | list, optional | The accepted values: the choices of a `Literal` or an enum, the valid flags for an unknown flag, or the commands and groups for a command name. |
-| `source` | string, optional | Where the value came from: `flag` or `positional`. Omitted for a missing parameter. |
+| `source` | string, optional | Where the value came from: `flag` or `positional`. A command name and an unexpected argument are `positional`. Omitted for a missing parameter or command name. |
 
 ## Rejected input
 
@@ -59,10 +59,10 @@ A command name that does not exist gives `COMMAND_NOT_FOUND` and exit code 2. Th
 
 ```console
 $ python cli.py notes ad
-{"code": "COMMAND_NOT_FOUND", "message": "unknown command 'ad' in 'cli notes'", "retryable": false, "field_errors": [{"path": "command", "code": "unknown_command", "message": "unknown command ad", "received": "ad", "allowed": ["add"], "source": "flag"}]}
+{"code": "COMMAND_NOT_FOUND", "message": "unknown command 'ad' in 'cli notes'", "retryable": false, "field_errors": [{"path": "command", "code": "unknown_command", "message": "unknown command ad", "received": "ad", "allowed": ["add"], "source": "positional"}]}
 ```
 
-A missing command name gives the same error, with the field error code `missing` and no `received`. The `cli.py` above is the example in [Groups](commands.md#groups).
+A missing command name gives the same error, with the field error code `missing` and no `received` or `source`. The `cli.py` above is the example in [Groups](commands.md#groups).
 
 argdantic finds the command before it checks the flags, so this error reports only the command name. A command's flags go after the command name. In `python cli.py notes --title milk`, argdantic reads `milk` as the command name and reports it as unknown.
 

@@ -42,7 +42,7 @@ class FieldError(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    path: str
+    path: str | None = None
     code: str
     message: str
     expected: str | None = None
@@ -125,7 +125,7 @@ class InputRejected(Exception):
             message=field_message,
             received=token,
             allowed=allowed,
-            source="flag",
+            source=None if token is None else "positional",
         )
         return cls(message, [field_error], code="COMMAND_NOT_FOUND")
 
@@ -338,11 +338,10 @@ def _leftover_errors(tokens: list[str], valid_flags: list[str]) -> list[FieldErr
         if not previous_was_bare_flag:
             errors.append(
                 FieldError(
-                    path="",
                     code="unexpected_argument",
                     message=f"unexpected argument {token}",
                     received=token,
-                    source="flag",
+                    source="positional",
                 )
             )
         previous_was_bare_flag = False
