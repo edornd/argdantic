@@ -218,6 +218,17 @@ def _annotation(param: inspect.Parameter) -> Any:
     return param.annotation
 
 
+def _check_type(param: inspect.Parameter) -> None:
+    """Raise when the parameter has no type, or has `Any` alone, which always gets a str from the command line."""
+    if param.annotation is param.empty:
+        raise TypeError(f"parameter '{param.name}' needs a type, such as `{param.name}: str`")
+    written = get_args(param.annotation)[0] if get_origin(param.annotation) is Annotated else param.annotation
+    if written is Any:
+        raise TypeError(
+            f"parameter '{param.name}' has the type `Any`, but the command line gives only strings; use `str`"
+        )
+
+
 def _check_names(owners: list[tuple[str, str]]) -> None:
     """Raise when two parameters or Flat fields use the same top-level name, as a flag or a positional."""
     seen: dict[str, str] = {}
@@ -242,6 +253,7 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
     positionals: list[str] = []
     variadic: str | None = None
     for param_name, param in signature.parameters.items():
+        _check_type(param)
         annotation = _annotation(param)
         model_class = _model_class(annotation)
         is_flat = _is_flat(annotation)

@@ -7,7 +7,7 @@ import pytest
 from conftest import Run
 from pydantic import BaseModel, Field
 
-from argdantic import App
+from argdantic import App, Arg
 from argdantic.app import CommandSpec, SafetyHints
 
 
@@ -131,6 +131,52 @@ def test_nameless_callable_cannot_be_a_command() -> None:
 
     with pytest.raises(TypeError, match="named function"):
         app.command(functools.partial(add, 1))
+
+
+def _untyped(title, count: int = 1) -> None: ...
+
+
+def _untyped_positional(title, /) -> None: ...
+
+
+def _untyped_variadic(*title) -> None: ...
+
+
+@pytest.mark.parametrize("fn", [_untyped, _untyped_positional, _untyped_variadic])
+def test_parameter_without_a_type_raises_at_definition(fn: Any) -> None:
+    with pytest.raises(TypeError, match="parameter 'title' needs a type, such as `title: str`"):
+        App("notes").command(fn)
+
+
+def _any(title: Any) -> None: ...
+
+
+def _annotated_any(title: Annotated[Any, Field(description="a title")]) -> None: ...
+
+
+def _any_positional(title: Arg[Any]) -> None: ...
+
+
+def _any_variadic(*title: Any) -> None: ...
+
+
+@pytest.mark.parametrize("fn", [_any, _annotated_any, _any_positional, _any_variadic])
+def test_parameter_typed_as_bare_any_raises_at_definition(fn: Any) -> None:
+    with pytest.raises(TypeError, match=r"parameter 'title' has the type `Any`.*use `str`"):
+        App("notes").command(fn)
+
+
+def test_any_inside_another_type_is_accepted(run: Run) -> None:
+    app = App("notes")
+
+    @app.command
+    def tag(meta: dict[str, Any], labels: list[Any]) -> dict[str, Any]:
+        return {"meta": meta, "labels": labels}
+
+    result = run(app, ["tag", "--meta", '{"pinned": true}', "--labels", "a", "--labels", "1"])
+
+    assert result.code == 0
+    assert result.json() == {"meta": {"pinned": True}, "labels": ["a", "1"]}
 
 
 def test_help_shows_docstring_and_field_descriptions(run: Run) -> None:
