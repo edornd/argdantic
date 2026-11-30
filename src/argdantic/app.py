@@ -219,13 +219,14 @@ def _annotation(param: inspect.Parameter) -> Any:
 
 
 def _check_type(param: inspect.Parameter) -> None:
-    """Raise when the parameter has no type, or has `Any` alone, which always gets a str from the command line."""
+    """Raise when the parameter has no type, or has `Any` or `Any | None`, which always get a str from the CLI."""
     if param.annotation is param.empty:
         raise TypeError(f"parameter '{param.name}' needs a type, such as `{param.name}: str`")
     written = get_args(param.annotation)[0] if get_origin(param.annotation) is Annotated else param.annotation
-    if written is Any:
+    if _without_none(written) is Any:
         raise TypeError(
-            f"parameter '{param.name}' has the type `Any`, but the command line gives only strings; use `str`"
+            f"parameter '{param.name}' has the type `Any`, but the command line gives only strings; "
+            "use a concrete type, such as `str`"
         )
 
 

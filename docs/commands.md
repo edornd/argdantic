@@ -4,7 +4,7 @@
 
 ## Parameters become flags
 
-Each parameter becomes a flag named after it in kebab case, unless it is a [positional](#positionals): `max_items` becomes `--max-items`. A one-letter parameter gets a short flag: `n` becomes `-n`. pydantic validates every value against the parameter's type hint. Each parameter needs a type hint, and `@app.command` raises `TypeError` when one is missing. `Any` alone is rejected too, because the command line gives only strings: use `str`. `Any` inside another type, such as `dict[str, Any]`, works. Scalar types such as `int`, `Path`, `date`, `Literal` and enums work as flags.
+Each parameter becomes a flag named after it in kebab case, unless it is a [positional](#positionals): `max_items` becomes `--max-items`. A one-letter parameter gets a short flag: `n` becomes `-n`. pydantic validates every value against the parameter's type hint. Each parameter needs a type hint, and `@app.command` raises `TypeError` when one is missing. `Any` and `Any | None` are rejected too, because the command line gives only strings. Use a concrete type, such as `str`. `Any` inside another type, such as `dict[str, Any]`, works. Scalar types such as `int`, `Path`, `date`, `Literal` and enums work as flags.
 
 - A parameter without a default is required.
 - A parameter with a default is optional.

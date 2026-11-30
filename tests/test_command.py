@@ -160,9 +160,12 @@ def _any_positional(title: Arg[Any]) -> None: ...
 def _any_variadic(*title: Any) -> None: ...
 
 
-@pytest.mark.parametrize("fn", [_any, _annotated_any, _any_positional, _any_variadic])
+def _optional_any(title: Any | None = None) -> None: ...
+
+
+@pytest.mark.parametrize("fn", [_any, _annotated_any, _any_positional, _any_variadic, _optional_any])
 def test_parameter_typed_as_bare_any_raises_at_definition(fn: Any) -> None:
-    with pytest.raises(TypeError, match=r"parameter 'title' has the type `Any`.*use `str`"):
+    with pytest.raises(TypeError, match=r"parameter 'title' has the type `Any`.*use a concrete type, such as `str`"):
         App("notes").command(fn)
 
 
