@@ -2,7 +2,7 @@ import json
 import sys
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any
+from typing import Any, TextIO
 
 from argdantic.errors import ErrorReport, FieldError, InputRejected
 
@@ -48,9 +48,9 @@ def show_result(data: Any, output_format: OutputFormat) -> None:
     if output_format is OutputFormat.JSON:
         print(json.dumps(data))
     elif isinstance(data, str):
-        print(data)
+        _write([(f"{data}\n", "")], sys.stdout)
     else:
-        print(json.dumps(data, indent=2, ensure_ascii=False))
+        _write_json(data, sys.stdout)
 
 
 def show_error(report: ErrorReport, output_format: OutputFormat) -> None:
@@ -58,7 +58,33 @@ def show_error(report: ErrorReport, output_format: OutputFormat) -> None:
     if output_format is OutputFormat.JSON:
         print(json.dumps(report.model_dump(mode="json", exclude_none=True)))
     else:
-        print("".join(text for text, _ in _error_segments(report)), end="", file=sys.stderr)
+        _write(_error_segments(report), sys.stderr)
+
+
+def _write(segments: list[tuple[str, str]], stream: TextIO) -> None:
+    """
+    Write (text, style) pairs as they are, styled by rich when it is installed.
+
+    rich reads NO_COLOR, FORCE_COLOR, TERM and TTY_COMPATIBLE, and it changes only the styling. soft_wrap keeps
+    rich from wrapping long lines, so the text is the same either way.
+    """
+    try:
+        from rich.console import Console
+        from rich.text import Text
+    except ImportError:
+        print("".join(text for text, _ in segments), end="", file=stream)
+        return
+    Console(file=stream).print(Text.assemble(*segments), end="", soft_wrap=True)
+
+
+def _write_json(data: Any, stream: TextIO) -> None:
+    """Write data as JSON indented by 2, colored by rich when it is installed."""
+    try:
+        from rich.console import Console
+    except ImportError:
+        print(json.dumps(data, indent=2, ensure_ascii=False), file=stream)
+        return
+    Console(file=stream).print_json(data=data)
 
 
 def _error_segments(report: ErrorReport) -> list[tuple[str, str]]:

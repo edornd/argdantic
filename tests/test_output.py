@@ -5,27 +5,8 @@ from conftest import Run
 
 from argdantic import App, CommandError
 
-
-@pytest.fixture
-def human(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Remove ARGD_FORMAT, so the run falls back to the default format."""
-    monkeypatch.delenv("ARGD_FORMAT")
-
-
-@pytest.fixture
-def echo_app() -> App:
-    """`echo` with a command `say` that returns its text, and a command `info` that returns a dict."""
-    app = App("echo")
-
-    @app.command
-    def say(text: str = "hi") -> str:
-        return text
-
-    @app.command
-    def info() -> dict[str, str]:
-        return {"name": "caffè", "kind": "drink"}
-
-    return app
+# the exact text must not depend on whether rich is installed; test_rich_output.py covers rich
+pytestmark = pytest.mark.usefixtures("no_rich")
 
 
 @pytest.mark.usefixtures("human")
@@ -179,7 +160,7 @@ def test_ai_agent_keeps_human(run: Run, echo_app: App, monkeypatch: pytest.Monke
 def test_human_prints_a_non_str_result_as_indented_json(run: Run, echo_app: App) -> None:
     outcome = run(echo_app, ["info"])
 
-    assert outcome == (0, json.dumps({"name": "caffè", "kind": "drink"}, indent=2, ensure_ascii=False) + "\n", "")
+    assert outcome == (0, json.dumps({"name": "caffè", "note": "long " * 30}, indent=2, ensure_ascii=False) + "\n", "")
     assert "caffè" in outcome.out
 
 
