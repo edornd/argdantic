@@ -1,0 +1,233 @@
+import json
+
+import pytest
+from conftest import Run
+
+from argdantic import App, CommandError
+
+
+@pytest.fixture
+def human(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove ARGD_FORMAT, so the run falls back to the default format."""
+    monkeypatch.delenv("ARGD_FORMAT")
+
+
+@pytest.fixture
+def echo_app() -> App:
+    """`echo` with a command `say` that returns its text, and a command `info` that returns a dict."""
+    app = App("echo")
+
+    @app.command
+    def say(text: str = "hi") -> str:
+        return text
+
+    @app.command
+    def info() -> dict[str, str]:
+        return {"name": "caffè", "kind": "drink"}
+
+    return app
+
+
+@pytest.mark.usefixtures("human")
+def test_default_format_is_human(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["say", "--text", "done"])
+
+    assert outcome == (0, "done\n", "")
+
+
+def test_env_selects_json(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["say", "--text", "done"])
+
+    assert outcome == (0, '"done"\n', "")
+
+
+def test_flag_beats_env(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["--format", "human", "say", "--text", "done"])
+
+    assert outcome == (0, "done\n", "")
+
+
+@pytest.mark.usefixtures("human")
+def test_json_flag_equals_format_json(run: Run, echo_app: App) -> None:
+    by_alias = run(echo_app, ["--json", "say", "--text", "done"])
+    by_format = run(echo_app, ["--format", "json", "say", "--text", "done"])
+
+    assert by_alias == by_format == (0, '"done"\n', "")
+
+
+def test_empty_env_counts_as_unset(run: Run, echo_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ARGD_FORMAT", "")
+
+    outcome = run(echo_app, ["say", "--text", "done"])
+
+    assert outcome == (0, "done\n", "")
+
+
+@pytest.mark.parametrize("argv", [["--format", "xml"], ["--format=xml"]])
+def test_invalid_format_falls_through_to_json(run: Run, echo_app: App, argv: list[str]) -> None:
+    outcome = run(echo_app, [*argv, "say"])
+
+    assert outcome.code == 2
+    assert outcome.json() == {
+        "code": "VALIDATION_ERROR",
+        "message": "unknown output format 'xml'",
+        "retryable": False,
+        "field_errors": [
+            {
+                "path": "format",
+                "code": "enum",
+                "message": "Input should be 'human' or 'json'",
+                "received": "xml",
+                "allowed": ["human", "json"],
+                "source": "flag",
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("argv", "env", "source"),
+    [
+        (["--format", "xml"], None, "flag"),
+        ([], "xml", "env"),
+        (["--format", "yaml"], "xml", "flag"),
+    ],
+)
+def test_invalid_format_falls_through_to_human(
+    run: Run, echo_app: App, monkeypatch: pytest.MonkeyPatch, argv: list[str], env: str | None, source: str
+) -> None:
+    if env is None:
+        monkeypatch.delenv("ARGD_FORMAT")
+    else:
+        monkeypatch.setenv("ARGD_FORMAT", env)
+    received = argv[1] if argv else env
+
+    outcome = run(echo_app, [*argv, "say"])
+
+    assert outcome == (
+        2,
+        "",
+        f"Error (VALIDATION_ERROR): unknown output format '{received}'\n"
+        f"  format: Input should be 'human' or 'json' (got \"{received}\", from {source})\n",
+    )
+
+
+def test_invalid_format_stops_the_command(run: Run, notes_app: App, calls: list[str]) -> None:
+    outcome = run(notes_app, ["--format", "xml", "add"])
+
+    assert outcome.code == 2
+    assert calls == []
+
+
+def test_bare_format_flag_is_missing_value(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["--format"])
+
+    assert outcome.code == 2
+    assert outcome.json()["field_errors"] == [
+        {
+            "path": "format",
+            "code": "missing_value",
+            "message": "a value is required",
+            "received": "--format",
+            "source": "flag",
+        }
+    ]
+
+
+@pytest.mark.usefixtures("human")
+def test_json_flag_formats_command_not_found(run: Run, cli_app: App) -> None:
+    outcome = run(cli_app, ["--json", "bogus"])
+
+    assert outcome.code == 2
+    assert outcome.json()["code"] == "COMMAND_NOT_FOUND"
+    assert outcome.err == ""
+
+
+@pytest.mark.usefixtures("human")
+def test_json_flag_formats_a_subparser_error(run: Run, cli_app: App) -> None:
+    outcome = run(cli_app, ["--json", "notes", "add", "--title"])
+
+    assert outcome.code == 2
+    assert outcome.json()["field_errors"][0]["code"] == "missing_value"
+    assert outcome.err == ""
+
+
+@pytest.mark.usefixtures("human")
+def test_command_may_define_its_own_format_flag(run: Run) -> None:
+    app = App("conv")
+
+    @app.command
+    def convert(format: str) -> str:
+        return format
+
+    outcome = run(app, ["--json", "convert", "--format", "xml"])
+
+    assert outcome == (0, '"xml"\n', "")
+
+
+@pytest.mark.usefixtures("human")
+def test_ai_agent_keeps_human(run: Run, echo_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    # the run captures stdout, so it is not a TTY either
+    monkeypatch.setenv("AI_AGENT", "1")
+
+    outcome = run(echo_app, ["say", "--text", "done"])
+
+    assert outcome == (0, "done\n", "")
+
+
+@pytest.mark.usefixtures("human")
+def test_human_prints_a_non_str_result_as_indented_json(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["info"])
+
+    assert outcome == (0, json.dumps({"name": "caffè", "kind": "drink"}, indent=2, ensure_ascii=False) + "\n", "")
+    assert "caffè" in outcome.out
+
+
+@pytest.mark.usefixtures("human")
+def test_human_error_goes_to_stderr_on_several_lines(run: Run, notes_app: App) -> None:
+    outcome = run(notes_app, ["add", "--priority", "x", "extra"])
+
+    assert outcome == (
+        2,
+        "",
+        "Error (VALIDATION_ERROR): invalid input\n"
+        '  unexpected argument extra (got "extra", from positional)\n'
+        '  priority: Input should be a valid integer, unable to parse string as an integer (got "x", from flag)\n',
+    )
+
+
+@pytest.mark.usefixtures("human")
+def test_human_error_ends_with_the_hint(run: Run) -> None:
+    app = App("notes")
+
+    @app.command
+    def edit() -> None:
+        raise CommandError("NOTE_LOCKED", "the note is locked", hint="unlock it with `notes unlock`")
+
+    outcome = run(app, ["edit"])
+
+    assert outcome == (1, "", "Error (NOTE_LOCKED): the note is locked\nHint: unlock it with `notes unlock`\n")
+
+
+@pytest.mark.usefixtures("human")
+def test_human_field_line_drops_missing_parts(run: Run, notes_app: App) -> None:
+    outcome = run(notes_app, [])
+
+    assert outcome == (
+        2,
+        "",
+        "Error (COMMAND_NOT_FOUND): a command is required in 'notes'\n  command: a command is required\n",
+    )
+
+
+def test_unknown_error_is_human_text(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ARGD_FORMAT")
+    app = App("notes")
+
+    @app.command
+    def add() -> None:
+        raise RuntimeError("disk full")
+
+    outcome = run(app, ["add"])
+
+    assert outcome == (1, "", "Error (UNKNOWN): disk full\n")

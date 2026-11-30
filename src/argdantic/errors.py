@@ -1,6 +1,5 @@
 import dataclasses
 import enum
-import json
 import os
 import re
 import sys
@@ -8,7 +7,7 @@ import traceback
 import typing
 from collections.abc import Collection, Mapping
 from types import NoneType
-from typing import Any, ForwardRef, NoReturn, Self, get_args, get_origin
+from typing import Any, ForwardRef, Self, get_args, get_origin
 
 from pydantic import (
     BaseModel,
@@ -348,23 +347,21 @@ def _leftover_errors(tokens: list[str], valid_flags: list[str]) -> list[FieldErr
     return errors
 
 
-def fail(error: Exception) -> NoReturn:
+def report_for(error: Exception) -> ErrorReport:
     """
-    Print the error object for `error` on stdout and exit with its code.
+    The error report for `error`.
 
     `InputRejected` and `CommandError` carry their own report. Anything else is UNKNOWN, and its traceback goes to
     stderr when ARGD_DEBUG is on.
     """
     match error:
         case InputRejected() | CommandError():
-            report = error.report
+            return error.report
         case _:
             if _debug_enabled():
                 traceback.print_exception(error, file=sys.stderr)
             message = str(error).strip() or type(error).__name__
-            report = ErrorReport(code="UNKNOWN", message=message, exit_code=ExitCode.FAILED)
-    print(json.dumps(report.model_dump(mode="json", exclude_none=True)))
-    raise SystemExit(report.exit_code)
+            return ErrorReport(code="UNKNOWN", message=message, exit_code=ExitCode.FAILED)
 
 
 def _debug_enabled() -> bool:

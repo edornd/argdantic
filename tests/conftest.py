@@ -20,6 +20,12 @@ Run = Callable[[App, list[str] | None], Outcome]
 RunRaising = Callable[[BaseException], Outcome]
 
 
+@pytest.fixture(autouse=True)
+def json_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Print in `json`, since most tests read the JSON document. `test_output.py` overrides this."""
+    monkeypatch.setenv("ARGD_FORMAT", "json")
+
+
 @pytest.fixture
 def run(capsys: pytest.CaptureFixture[str]) -> Run:
     """Run an app on argv and capture its exit code and output."""
