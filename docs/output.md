@@ -1,6 +1,6 @@
 # Output formats
 
-Each run prints in one output format: `human`, the default, or `json`. The command returns the same value in both, and argdantic decides how to print it.
+Each run prints in one output format. `human`, the default, is readable text for a person at a terminal. `json` is structured output that a program, such as a script or an AI agent, can parse. The command returns the same value in both, and argdantic decides how to print it.
 
 ## Choosing the format
 

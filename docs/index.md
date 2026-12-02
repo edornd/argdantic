@@ -1,6 +1,6 @@
 # argdantic
 
-argdantic builds a command line interface from typed Python functions. You write one function with type hints, and argdantic turns its parameters into flags, validates the input with pydantic, and prints the return value as text for a person or as JSON for a program. People at a terminal and programs, including AI agents, call the same command.
+argdantic builds a command line interface from typed Python functions. You write one function with type hints, and argdantic turns its parameters into flags, validates the input with pydantic, and prints the return value as human-readable text or as structured JSON. The JSON is useful to scripts and AI agents, which parse it instead of reading it. People at a terminal and programs call the same command.
 
 When a call fails, argdantic prints a structured error with a stable code, the field that was wrong and the values it accepts, and the exit code tells success and failure apart. A program can fix its call from the error alone.
 

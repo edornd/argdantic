@@ -1,6 +1,6 @@
 # argdantic
 
-Typed Python CLIs that serve humans and agents from one signature.
+Typed Python CLIs that print human-readable text or structured JSON for agents, from one signature.
 
 > Pre-alpha: nothing usable yet.
 
