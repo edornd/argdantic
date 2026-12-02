@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, TextIO
 
+from pydantic_core import to_jsonable_python
+
 from argdantic.errors import ErrorReport, FieldError, InputRejected
 
 
@@ -105,7 +107,7 @@ def _field_segments(field_error: FieldError) -> list[tuple[str, str]]:
         segments += [(field_error.path, "bold"), (": ", "")]
     details = []
     if field_error.received is not None:
-        details.append(f"got {json.dumps(field_error.received, ensure_ascii=False)}")
+        details.append(f"got {json.dumps(to_jsonable_python(field_error.received), ensure_ascii=False)}")
     if field_error.source is not None:
         details.append(f"from {field_error.source}")
     suffix = f" ({', '.join(details)})" if details else ""

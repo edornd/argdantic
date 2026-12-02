@@ -1,6 +1,6 @@
 # Errors and exit codes
 
-With `--json` or `ARGD_FORMAT=json`, a run prints exactly one JSON document on stdout: the result when it succeeds, an error when it fails. The exit code tells the two apart. In the default `human` format, the error goes to stderr as text. [Output formats](output.md) describes both formats, and the examples on this page use `--json`.
+With `--json` or `ARGD_FORMAT=json`, a run prints at most one JSON document on stdout: the result when it succeeds, an error when it fails. A command that returns `None` prints nothing. The exit code tells the two apart. In the default `human` format, the error goes to stderr as text. [Output formats](output.md) describes both formats, and the examples on this page use `--json`.
 
 | Exit code | Meaning |
 | --- | --- |

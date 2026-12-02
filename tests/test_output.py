@@ -1,7 +1,9 @@
 import json
+from pathlib import Path
 
 import pytest
 from conftest import Run
+from pydantic import BaseModel, model_validator
 
 from argdantic import App, CommandError
 
@@ -206,6 +208,34 @@ def test_human_field_line_drops_missing_parts(run: Run, notes_app: App) -> None:
         2,
         "",
         "Error (COMMAND_NOT_FOUND): a command is required in 'notes'\n  command: a command is required\n",
+    )
+
+
+@pytest.mark.usefixtures("human")
+def test_human_field_line_shows_a_received_value_that_is_not_json(run: Run) -> None:
+    class Config(BaseModel):
+        out: Path = Path("runs")
+        epochs: int = 3
+
+        @model_validator(mode="after")
+        def check(self) -> "Config":
+            if self.epochs > 10:
+                raise ValueError("too many epochs")
+            return self
+
+    app = App("ml")
+
+    @app.command
+    def train(config: Config = Config()) -> None:  # noqa: B008
+        pass
+
+    outcome = run(app, ["train", "--config.epochs", "20"])
+
+    assert outcome == (
+        2,
+        "",
+        "Error (VALIDATION_ERROR): invalid input\n"
+        '  config: Value error, too many epochs (got {"out": "runs", "epochs": "20"}, from flag)\n',
     )
 
 

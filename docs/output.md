@@ -64,4 +64,4 @@ With the `rich` extra installed, `human` output is in color:
 uv add "argdantic[rich] @ git+https://github.com/edornd/argdantic@v2"
 ```
 
-rich adds color and never changes the text. It follows `NO_COLOR`, `FORCE_COLOR`, `TERM=dumb` and `TTY_COMPATIBLE`. These variables never change the format, and `json` output has no color.
+rich adds color. In error text it also expands tabs and drops control characters such as `\r`, and it changes nothing else. It follows `NO_COLOR`, `FORCE_COLOR`, `TERM=dumb` and `TTY_COMPATIBLE`. These variables never change the format, and `json` output has no color.
