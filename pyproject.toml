@@ -17,6 +17,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.optional-dependencies]
+rich = ["rich>=14"]
+
 [project.urls]
 Repository = "https://github.com/edornd/argdantic"
 
@@ -28,6 +31,7 @@ build-backend = "uv_build"
 dev = [
     "pre-commit>=4",
     "pytest>=8",
+    "rich>=14",
     "ruff>=0.14",
     "ty==0.0.89",
 ]

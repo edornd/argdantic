@@ -1,6 +1,6 @@
 import argparse
 import inspect
-import json
+import os
 import types
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -19,7 +19,8 @@ from pydantic_settings import (
 )
 
 from argdantic.docstrings import parse_docstring
-from argdantic.errors import ExitCode, InputRejected, fail
+from argdantic.errors import ExitCode, InputRejected, report_for
+from argdantic.output import HumanPrinter, JsonPrinter, OutputFormat, check_format, printer_for
 
 F = TypeVar("F", bound=Callable[..., Any])
 T = TypeVar("T")
@@ -177,6 +178,15 @@ def _deep_merge(base: Mapping[str, Any] | BaseModel, update: Mapping[str, Any]) 
         nested = isinstance(value, Mapping) and isinstance(merged.get(key), Mapping | BaseModel)
         merged[key] = _deep_merge(merged[key], value) if nested else value
     return merged
+
+
+def _format_flag(parsed_args: argparse.Namespace) -> str | None:
+    """The value of --format or --json, or None when the root parser did not get that far."""
+    return getattr(parsed_args, "_format", None)
+
+
+def _printer(parsed_args: argparse.Namespace) -> JsonPrinter | HumanPrinter:
+    return printer_for(_format_flag(parsed_args), os.environ)
 
 
 def _raw_key(info: FieldInfo, name: str) -> str:
@@ -367,11 +377,13 @@ class Parser(argparse.ArgumentParser):
 
         argparse calls this hook while parsing, once for each flag, to count its values. On its own it reports a
         missing value only as text. A value flag has a single spelling, so `option_strings[0]` is the flag as typed.
+        A framework dest starts with `_`, which a pydantic field name can't, so the path drops it: `_format` is
+        reported as `format`.
         """
         try:
             return super()._match_argument(action, arg_strings_pattern)
         except argparse.ArgumentError:
-            raise InputRejected.missing_value(action.dest, action.option_strings[0]) from None
+            raise InputRejected.missing_value(action.dest.removeprefix("_"), action.option_strings[0]) from None
 
 
 def _flags(parser: argparse.ArgumentParser) -> list[str]:
@@ -487,6 +499,12 @@ class App:
     def _parser(self) -> argparse.ArgumentParser:
         # stop argparse from expanding a prefix such as --ti to --title
         parser = Parser(prog=self.name, description=self.description, allow_abbrev=False)
+        # no choices: argparse would reject a bad value before storing it, and the error output needs the flag
+        formats = ",".join(OutputFormat)
+        parser.add_argument("--format", dest="_format", metavar=f"{{{formats}}}", help="the output format")
+        parser.add_argument(
+            "--json", dest="_format", action="store_const", const=OutputFormat.JSON.value, help="same as --format json"
+        )
         self._add_children(parser)
         return parser
 
@@ -528,12 +546,16 @@ class App:
 
     def __call__(self, argv: Sequence[str] | None = None) -> NoReturn:
         """Run the command named in argv (default `sys.argv[1:]`), print its result or error and exit."""
+        # the namespace outlives a parse error, so the error prints in the format the root parser already read
+        parsed_args = argparse.Namespace()
         try:
-            output = self._run(argv)
+            data = self._run(argv, parsed_args)
         except Exception as error:
-            fail(error)
-        if output is not None:
-            print(output)
+            report = report_for(error)
+            _printer(parsed_args).error(report)
+            raise SystemExit(report.exit_code) from None
+        if data is not None:
+            _printer(parsed_args).result(data)
         raise SystemExit(ExitCode.OK)
 
     @staticmethod
@@ -553,9 +575,10 @@ class App:
                 raw[key] = _deep_merge(base, raw[key])
         return raw
 
-    def _run(self, argv: Sequence[str] | None) -> str | None:
-        """The rendered result, or None when there is nothing to print."""
-        parsed_args, leftovers = self._parser().parse_known_args(argv)
+    def _run(self, argv: Sequence[str] | None, parsed_args: argparse.Namespace) -> Any:
+        """The result dumped to JSON-compatible data, or None when there is nothing to print."""
+        parsed_args, leftovers = self._parser().parse_known_args(argv, parsed_args)
+        check_format(_format_flag(parsed_args), os.environ)
         if not hasattr(parsed_args, "_leaf"):
             raise InputRejected.command_not_found(parsed_args._level, list(parsed_args._choices))
         leaf: Leaf = parsed_args._leaf
@@ -573,4 +596,4 @@ class App:
         result = spec.fn(*by_place, *unpacked, **by_keyword)
         if result is None:
             return None
-        return json.dumps(spec.output.dump_python(result, mode="json"))
+        return spec.output.dump_python(result, mode="json")
