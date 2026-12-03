@@ -20,7 +20,7 @@ from pydantic_settings import (
 
 from argdantic.docstrings import parse_docstring
 from argdantic.errors import ExitCode, InputRejected, report_for
-from argdantic.output import OutputFormat, resolve_format, show_error, show_result
+from argdantic.output import HumanPrinter, JsonPrinter, OutputFormat, check_format, printer_for
 
 F = TypeVar("F", bound=Callable[..., Any])
 T = TypeVar("T")
@@ -178,6 +178,15 @@ def _deep_merge(base: Mapping[str, Any] | BaseModel, update: Mapping[str, Any]) 
         nested = isinstance(value, Mapping) and isinstance(merged.get(key), Mapping | BaseModel)
         merged[key] = _deep_merge(merged[key], value) if nested else value
     return merged
+
+
+def _format_flag(parsed_args: argparse.Namespace) -> str | None:
+    """The value of --format or --json, or None when the root parser did not get that far."""
+    return getattr(parsed_args, "_format", None)
+
+
+def _printer(parsed_args: argparse.Namespace) -> JsonPrinter | HumanPrinter:
+    return printer_for(_format_flag(parsed_args), os.environ)
 
 
 def _raw_key(info: FieldInfo, name: str) -> str:
@@ -543,15 +552,11 @@ class App:
             data = self._run(argv, parsed_args)
         except Exception as error:
             report = report_for(error)
-            show_error(report, self._resolve_format(parsed_args)[0])
+            _printer(parsed_args).error(report)
             raise SystemExit(report.exit_code) from None
         if data is not None:
-            show_result(data, self._resolve_format(parsed_args)[0])
+            _printer(parsed_args).result(data)
         raise SystemExit(ExitCode.OK)
-
-    @staticmethod
-    def _resolve_format(parsed_args: argparse.Namespace) -> tuple[OutputFormat, InputRejected | None]:
-        return resolve_format(getattr(parsed_args, "_format", None), os.environ)
 
     @staticmethod
     def _inputs(leaf: Leaf, parsed_args: argparse.Namespace) -> dict[str, Any]:
@@ -573,9 +578,7 @@ class App:
     def _run(self, argv: Sequence[str] | None, parsed_args: argparse.Namespace) -> Any:
         """The result dumped to JSON-compatible data, or None when there is nothing to print."""
         parsed_args, leftovers = self._parser().parse_known_args(argv, parsed_args)
-        _, format_error = self._resolve_format(parsed_args)
-        if format_error is not None:
-            raise format_error
+        check_format(_format_flag(parsed_args), os.environ)
         if not hasattr(parsed_args, "_leaf"):
             raise InputRejected.command_not_found(parsed_args._level, list(parsed_args._choices))
         leaf: Leaf = parsed_args._leaf
