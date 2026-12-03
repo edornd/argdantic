@@ -19,7 +19,7 @@ $ ARGD_FORMAT=json python notes.py add --title milk --priority 2
 {"title": "milk", "priority": 2}
 ```
 
-After the command name, `--json` is an unknown flag of that command, and the error has a hint to put it before the command. A command can have its own `format`, `json` or `version` parameter, and its flag goes after the command name.
+After the command name, `--json` is an unknown flag of that command, and the error has a hint to put it before the command. See [Rejected input](errors.md#rejected-input).
 
 argdantic does not switch to `json` when stdout is a pipe or when an AI agent runs the command. A script that pipes the human output into `grep` would get JSON instead, and no environment variable is set by every agent. A program passes `--json`, or sets `ARGD_FORMAT=json` once for all its calls.
 
@@ -34,12 +34,12 @@ $ python notes.py --json --version
 {"name": "notes", "version": "1.2.3"}
 ```
 
-Without `version`, the CLI has no `--version` flag. To print the version of your package, read it from the package metadata:
+Without `version`, the CLI has no `--version` flag. To print the version of your package, read it from the package metadata. Replace `my-package` with the name of your distribution:
 
 ```python
 from importlib.metadata import version
 
-app = App("notes", version=version("notes"))
+app = App("notes", version=version("my-package"))
 ```
 
 Only the root App has `--version`. A mounted App ignores its `version`.

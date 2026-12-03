@@ -201,6 +201,19 @@ def test_human_error_ends_with_the_hint(run: Run) -> None:
 
 
 @pytest.mark.usefixtures("human")
+def test_human_error_shows_the_placement_hint(run: Run, notes_app: App) -> None:
+    outcome = run(notes_app, ["add", "--json"])
+
+    assert outcome == (
+        2,
+        "",
+        "Error (VALIDATION_ERROR): invalid input\n"
+        '  json: unknown flag --json (got "--json", from flag)\n'
+        "Hint: put --json before the command\n",
+    )
+
+
+@pytest.mark.usefixtures("human")
 def test_human_field_line_drops_missing_parts(run: Run, notes_app: App) -> None:
     outcome = run(notes_app, [])
 
@@ -294,6 +307,26 @@ def test_version_flag_does_not_run_the_command(run: Run, calls: list[str]) -> No
     assert outcome.code == 0
     assert outcome.json() == {"name": "cli", "version": "1.2.3"}
     assert calls == []
+
+
+@pytest.mark.usefixtures("human")
+def test_version_flag_with_an_invalid_format_is_rejected(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "--format", "xml"])
+
+    assert outcome.code == 2
+    assert outcome.out == ""
+
+
+def test_version_flag_needs_no_command(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "notes"])
+
+    assert outcome == (0, '{"name": "cli", "version": "1.2.3"}\n', "")
+
+
+def test_unknown_command_wins_over_the_version_flag(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "notes", "nope"])
+
+    assert (outcome.code, outcome.json()["code"]) == (2, "COMMAND_NOT_FOUND")
 
 
 def test_app_without_version_has_no_version_flag(run: Run, echo_app: App) -> None:

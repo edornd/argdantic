@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, NoReturn, TypeVar, Union, get_args, get_origin, overload
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, create_model
+from pydantic import AliasChoices, AliasPath, BaseModel, Field, TypeAdapter, ValidationError, create_model
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -188,9 +188,9 @@ def _format_flag(parsed_args: argparse.Namespace) -> str | None:
     return getattr(parsed_args, "_format", None)
 
 
-def _version_flag(parsed_args: argparse.Namespace) -> bool:
-    """Whether --version is set. The root parser has it only when the App has a version."""
-    return getattr(parsed_args, "_version", False)
+def _version_flag(parsed_args: argparse.Namespace) -> str | None:
+    """The version when --version is set, else None. The root parser has the flag only when the App has a version."""
+    return getattr(parsed_args, "_version", None)
 
 
 def _printer(parsed_args: argparse.Namespace) -> JsonPrinter | HumanPrinter:
@@ -201,6 +201,18 @@ def _raw_key(info: FieldInfo, name: str) -> str:
     """The key pydantic-settings gives a field's value in the raw dict, and the base of its flag."""
     alias = info.validation_alias
     return alias if isinstance(alias, str) else info.alias or name
+
+
+def _flag_names(info: FieldInfo, name: str) -> list[str]:
+    """
+    Every name pydantic-settings makes a flag from: each string alias, or else the first step of the first alias
+    path, or else the field name.
+    """
+    aliases = [info.alias, info.validation_alias]
+    choices = [c for a in aliases for c in (a.choices if isinstance(a, AliasChoices) else [a]) if c is not None]
+    strings = [c for c in choices if isinstance(c, str)]
+    paths = [str(c.path[0]) for c in choices if isinstance(c, AliasPath)]
+    return list(dict.fromkeys(strings or paths[:1] or [name]))
 
 
 def _is_flat(annotation: Any) -> bool:
@@ -323,7 +335,7 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
         if model_class is None or not is_flat:
             flag_fields[param_name] = fields[param_name]
             owner = f"positional `{param_name}`" if positional else f"`{param_name}`"
-            owners.append((_kebab_case(_raw_key(declared, param_name)), owner, not positional))
+            owners.extend((_kebab_case(name), owner, not positional) for name in _flag_names(declared, param_name))
             continue
         flag_fields.update(_flat_fields(param_name, model_class, model_params[param_name].instance))
         keys = [_raw_key(info, name) for name, info in model_class.model_fields.items()]
@@ -404,7 +416,7 @@ class Parser(argparse.ArgumentParser):
 
 def _flags(parser: argparse.ArgumentParser) -> list[str]:
     """
-    Every flag spelling a leaf accepts, except help.
+    Every flag spelling a parser accepts, except help.
 
     argparse has no public way to list the flags of a parser, so this reads its private `_actions`.
     """
@@ -524,7 +536,13 @@ class App:
             "--json", dest="_format", action="store_const", const=OutputFormat.JSON.value, help="same as --format json"
         )
         if self.version is not None:
-            parser.add_argument("--version", dest="_version", action="store_true", help="print the version and exit")
+            parser.add_argument(
+                "--version",
+                dest="_version",
+                action="store_const",
+                const=self.version,
+                help="print the version and exit",
+            )
         self._add_children(parser)
         return parser
 
@@ -574,10 +592,11 @@ class App:
             report = report_for(error)
             _printer(parsed_args).error(report)
             raise SystemExit(report.exit_code) from None
-        if _version_flag(parsed_args):
-            _printer(parsed_args).version(self.name, str(self.version))
+        printer = _printer(parsed_args)
+        if (version := _version_flag(parsed_args)) is not None:
+            printer.version(self.name, version)
         elif data is not None:
-            _printer(parsed_args).result(data)
+            printer.result(data)
         raise SystemExit(ExitCode.OK)
 
     @staticmethod
@@ -602,7 +621,7 @@ class App:
         parser = self._parser()
         parsed_args, leftovers = parser.parse_known_args(argv, parsed_args)
         check_format(_format_flag(parsed_args), os.environ)
-        if _version_flag(parsed_args):
+        if _version_flag(parsed_args) is not None:
             return None
         if not hasattr(parsed_args, "_leaf"):
             raise InputRejected.command_not_found(parsed_args._level, list(parsed_args._choices))
@@ -615,7 +634,7 @@ class App:
             leaf.flags,
             flat=frozenset(spec.flat),
             positionals=frozenset(spec.positionals),
-            root_flags=_flags(parser),
+            global_flags=_flags(parser),
         )
         try:
             command_inputs = spec.model(**self._inputs(leaf, parsed_args))

@@ -648,7 +648,7 @@ def test_unknown_flag_before_the_command_is_an_unknown_flag(cli_app: App, calls:
         ),
     ],
 )
-def test_misplaced_framework_or_command_flag_gets_a_hint(
+def test_misplaced_global_or_command_flag_gets_a_hint(
     argv: list[str],
     received: list[str],
     hint: str,
@@ -669,17 +669,6 @@ def test_unknown_flag_that_no_parser_accepts_gets_no_hint(cli_app: App, run: Run
     result = run(cli_app, ["notes", "add", "--title", "milk", "--colour"])
 
     assert "hint" not in result.json()
-
-
-@pytest.mark.filterwarnings('ignore:Field name "json":UserWarning')
-def test_command_flag_named_like_a_global_flag_is_the_command_flag(run: Run) -> None:
-    app = App("cli")
-
-    @app.command
-    def export(json: bool = False) -> bool:
-        return json
-
-    assert run(app, ["export", "--json"]).json() is True
 
 
 def test_app_without_commands_has_no_choices(run: Run) -> None:

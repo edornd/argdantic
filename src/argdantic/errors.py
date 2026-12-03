@@ -149,9 +149,10 @@ class InputRejected(Exception):
         leftovers: list[str],
         valid_flags: list[str],
         error: ValidationError | SettingsError | None = None,
-        flat: frozenset[str] = frozenset(),
-        positionals: frozenset[str] = frozenset(),
-        root_flags: Collection[str] = (),
+        *,
+        flat: frozenset[str],
+        positionals: frozenset[str],
+        global_flags: Collection[str],
     ) -> Self:
         """
         Every problem with a command's input as one rejection: leftover tokens first, then pydantic's errors.
@@ -160,10 +161,11 @@ class InputRejected(Exception):
             valid_flags: the flags of the command.
             flat: the Flat parameters, whose name the error paths leave out.
             positionals: the positional parameters, whose errors get `source="positional"`.
-            root_flags: the global flags, which go before the command.
+            global_flags: the flags of the root parser, which go before the command.
         """
         field_errors = _leftover_errors(leftovers, valid_flags)
-        hint = _placement_hint(leftovers, valid_flags, root_flags)
+        unknown = [str(error.received) for error in field_errors if error.code == "unknown_flag"]
+        hint = _placement_hint(unknown, valid_flags, global_flags)
         if isinstance(error, SettingsError):
             # pydantic-settings names the field only in the message of a malformed JSON value
             return cls(str(error), field_errors, hint=hint)
@@ -354,18 +356,18 @@ def _leftover_errors(tokens: list[str], valid_flags: list[str]) -> list[FieldErr
     return errors
 
 
-def _placement_hint(tokens: list[str], command_flags: Collection[str], root_flags: Collection[str]) -> str | None:
+def _placement_hint(unknown: list[str], command_flags: Collection[str], global_flags: Collection[str]) -> str | None:
     """
-    Where to put the leftover flags that belong to another parser, or None when there are none.
+    Where to put the unknown flags that belong to another parser, or None when there are none.
 
     argparse leaves a flag over only when the parser that knows it does not see it: the root parser reads its flags
     before the command, and the command reads its flags after it. So a leftover global flag came after the command,
     and a leftover command flag came before it.
     """
-    flags = list(dict.fromkeys(token.partition("=")[0] for token in tokens if _looks_like_flag(token)))
+    flags = list(dict.fromkeys(unknown))
     places = [
         (", ".join(misplaced), place)
-        for known, place in ((root_flags, "before"), (command_flags, "after"))
+        for known, place in ((global_flags, "before"), (command_flags, "after"))
         if (misplaced := [flag for flag in flags if flag in known])
     ]
     return "; ".join(f"put {names} {place} the command" for names, place in places) or None
