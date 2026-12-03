@@ -104,11 +104,13 @@ class InputRejected(Exception):
         field_errors: list[FieldError] | None = None,
         *,
         code: str = "VALIDATION_ERROR",
+        hint: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.field_errors = field_errors or None
         self.code = code
+        self.hint = hint
 
     @classmethod
     def command_not_found(cls, level: str, allowed: list[str], token: str | None = None) -> Self:
@@ -149,27 +151,32 @@ class InputRejected(Exception):
         error: ValidationError | SettingsError | None = None,
         flat: frozenset[str] = frozenset(),
         positionals: frozenset[str] = frozenset(),
+        root_flags: Collection[str] = (),
     ) -> Self:
         """
         Every problem with a command's input as one rejection: leftover tokens first, then pydantic's errors.
 
         Args:
+            valid_flags: the flags of the command.
             flat: the Flat parameters, whose name the error paths leave out.
             positionals: the positional parameters, whose errors get `source="positional"`.
+            root_flags: the global flags, which go before the command.
         """
         field_errors = _leftover_errors(leftovers, valid_flags)
+        hint = _placement_hint(leftovers, valid_flags, root_flags)
         if isinstance(error, SettingsError):
             # pydantic-settings names the field only in the message of a malformed JSON value
-            return cls(str(error), field_errors)
+            return cls(str(error), field_errors, hint=hint)
         if error is not None:
             field_errors += [_field_error(model, item, flat, positionals) for item in error.errors()]
-        return cls("invalid input", field_errors)
+        return cls("invalid input", field_errors, hint=hint)
 
     @property
     def report(self) -> ErrorReport:
         return ErrorReport(
             code=self.code,
             message=self.message,
+            hint=self.hint,
             field_errors=self.field_errors,
             exit_code=ExitCode.REJECTED,
         )
@@ -345,6 +352,23 @@ def _leftover_errors(tokens: list[str], valid_flags: list[str]) -> list[FieldErr
             )
         previous_was_bare_flag = False
     return errors
+
+
+def _placement_hint(tokens: list[str], command_flags: Collection[str], root_flags: Collection[str]) -> str | None:
+    """
+    Where to put the leftover flags that belong to another parser, or None when there are none.
+
+    argparse leaves a flag over only when the parser that knows it does not see it: the root parser reads its flags
+    before the command, and the command reads its flags after it. So a leftover global flag came after the command,
+    and a leftover command flag came before it.
+    """
+    flags = list(dict.fromkeys(token.partition("=")[0] for token in tokens if _looks_like_flag(token)))
+    places = [
+        (", ".join(misplaced), place)
+        for known, place in ((root_flags, "before"), (command_flags, "after"))
+        if (misplaced := [flag for flag in flags if flag in known])
+    ]
+    return "; ".join(f"put {names} {place} the command" for names, place in places) or None
 
 
 def report_for(error: Exception) -> ErrorReport:

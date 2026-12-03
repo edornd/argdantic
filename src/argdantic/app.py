@@ -1,4 +1,5 @@
 import argparse
+import functools
 import inspect
 import os
 import types
@@ -587,19 +588,28 @@ class App:
 
     def _run(self, argv: Sequence[str] | None, parsed_args: argparse.Namespace) -> Any:
         """The result dumped to JSON-compatible data, or None when there is nothing to print."""
-        parsed_args, leftovers = self._parser().parse_known_args(argv, parsed_args)
+        parser = self._parser()
+        parsed_args, leftovers = parser.parse_known_args(argv, parsed_args)
         check_format(_format_flag(parsed_args), os.environ)
         if not hasattr(parsed_args, "_leaf"):
             raise InputRejected.command_not_found(parsed_args._level, list(parsed_args._choices))
         leaf: Leaf = parsed_args._leaf
         spec = leaf.spec
-        flat, positionals = frozenset(spec.flat), frozenset(spec.positionals)
+        reject = functools.partial(
+            InputRejected.from_parse,
+            spec.model,
+            leftovers,
+            leaf.flags,
+            flat=frozenset(spec.flat),
+            positionals=frozenset(spec.positionals),
+            root_flags=_flags(parser),
+        )
         try:
             command_inputs = spec.model(**self._inputs(leaf, parsed_args))
         except (ValidationError, SettingsError) as error:
-            raise InputRejected.from_parse(spec.model, leftovers, leaf.flags, error, flat, positionals) from None
+            raise reject(error) from None
         if leftovers:
-            raise InputRejected.from_parse(spec.model, leftovers, leaf.flags, flat=flat, positionals=positionals)
+            raise reject()
         by_keyword = dict(command_inputs)
         by_place = [by_keyword.pop(name) for name in spec.positional_only]
         unpacked = by_keyword.pop(spec.var_positional) if spec.var_positional else []
