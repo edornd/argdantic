@@ -226,16 +226,16 @@ def test_human_field_line_shows_a_received_value_that_is_not_json(run: Run) -> N
     app = App("ml")
 
     @app.command
-    def train(config: Config = Config()) -> None:  # noqa: B008
+    def train(setup: Config = Config()) -> None:  # noqa: B008
         pass
 
-    outcome = run(app, ["train", "--config.epochs", "20"])
+    outcome = run(app, ["train", "--setup.epochs", "20"])
 
     assert outcome == (
         2,
         "",
         "Error (VALIDATION_ERROR): invalid input\n"
-        '  config: Value error, too many epochs (got {"out": "runs", "epochs": "20"}, from flag)\n',
+        '  setup: Value error, too many epochs (got {"out": "runs", "epochs": "20"}, from flag)\n',
     )
 
 

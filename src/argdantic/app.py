@@ -33,6 +33,8 @@ class FlatMarker:
 Flat = Annotated[T, FlatMarker()]
 Arg = CliPositionalArg
 _POSITIONAL = CliPositionalArg.__metadata__[0]
+# flag names the framework has or will have on every command, after kebab case
+_RESERVED = frozenset({"config", "dry-run", "yes", "filter-output", "help", "h", "schema", "all"})
 
 
 class InputModel(BaseSettings):
@@ -240,10 +242,18 @@ def _check_type(param: inspect.Parameter) -> None:
         )
 
 
-def _check_names(owners: list[tuple[str, str]]) -> None:
-    """Raise when two parameters or Flat fields use the same top-level name, as a flag or a positional."""
+def _check_names(owners: list[tuple[str, str, bool]]) -> None:
+    """
+    Raise when two parameters or Flat fields use the same top-level name, or a flag uses a reserved name.
+
+    Each owner is (name, owner text, whether the name is a flag). A positional makes no flag, so it may use a
+    reserved name.
+    """
     seen: dict[str, str] = {}
-    for name, owner in owners:
+    for name, owner, is_flag in owners:
+        if is_flag and name in _RESERVED:
+            flag = f"-{name}" if len(name) == 1 else f"--{name}"
+            raise ValueError(f"{owner} uses the flag `{flag}`, which argdantic reserves; pick another name")
         if name in seen:
             raise ValueError(f"{seen[name]} and {owner} both use the name `{name}`")
         seen[name] = owner
@@ -260,7 +270,7 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
     flag_fields: dict[str, Any] = {}
     flat: dict[str, frozenset[str]] = {}
     model_params: dict[str, ModelParam] = {}
-    owners: list[tuple[str, str]] = []
+    owners: list[tuple[str, str, bool]] = []
     positionals: list[str] = []
     variadic: str | None = None
     for param_name, param in signature.parameters.items():
@@ -307,11 +317,11 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
         if model_class is None or not is_flat:
             flag_fields[param_name] = fields[param_name]
             owner = f"positional `{param_name}`" if positional else f"`{param_name}`"
-            owners.append((_kebab_case(_raw_key(declared, param_name)), owner))
+            owners.append((_kebab_case(_raw_key(declared, param_name)), owner, not positional))
             continue
         flag_fields.update(_flat_fields(param_name, model_class, model_params[param_name].instance))
         keys = [_raw_key(info, name) for name, info in model_class.model_fields.items()]
-        owners.extend((_kebab_case(key), f"`{param_name}: Flat[{model_class.__name__}]`") for key in keys)
+        owners.extend((_kebab_case(key), f"`{param_name}: Flat[{model_class.__name__}]`", True) for key in keys)
         flat[param_name] = frozenset(keys)
     _check_names(owners)
 
