@@ -188,6 +188,11 @@ def _format_flag(parsed_args: argparse.Namespace) -> str | None:
     return getattr(parsed_args, "_format", None)
 
 
+def _version_flag(parsed_args: argparse.Namespace) -> bool:
+    """Whether --version is set. The root parser has it only when the App has a version."""
+    return getattr(parsed_args, "_version", False)
+
+
 def _printer(parsed_args: argparse.Namespace) -> JsonPrinter | HumanPrinter:
     return printer_for(_format_flag(parsed_args), os.environ)
 
@@ -442,11 +447,13 @@ class App:
             command line.
         description: the help text, printed as written after the common indentation is removed. Its first line is
             the summary in the parent's `--help`.
+        version: what `--version` prints. Without it, there is no `--version`. A mounted App ignores it.
     """
 
-    def __init__(self, name: str, *, description: str | None = None) -> None:
+    def __init__(self, name: str, *, description: str | None = None, version: str | None = None) -> None:
         self.name = name
         self.description = inspect.cleandoc(description) if description else None
+        self.version = version
         self._children: dict[str, CommandSpec | App] = {}
 
     @overload
@@ -516,6 +523,8 @@ class App:
         parser.add_argument(
             "--json", dest="_format", action="store_const", const=OutputFormat.JSON.value, help="same as --format json"
         )
+        if self.version is not None:
+            parser.add_argument("--version", dest="_version", action="store_true", help="print the version and exit")
         self._add_children(parser)
         return parser
 
@@ -565,7 +574,9 @@ class App:
             report = report_for(error)
             _printer(parsed_args).error(report)
             raise SystemExit(report.exit_code) from None
-        if data is not None:
+        if _version_flag(parsed_args):
+            _printer(parsed_args).version(self.name, str(self.version))
+        elif data is not None:
             _printer(parsed_args).result(data)
         raise SystemExit(ExitCode.OK)
 
@@ -587,10 +598,12 @@ class App:
         return raw
 
     def _run(self, argv: Sequence[str] | None, parsed_args: argparse.Namespace) -> Any:
-        """The result dumped to JSON-compatible data, or None when there is nothing to print."""
+        """The result dumped to JSON-compatible data, or None when there is nothing to print or --version is set."""
         parser = self._parser()
         parsed_args, leftovers = parser.parse_known_args(argv, parsed_args)
         check_format(_format_flag(parsed_args), os.environ)
+        if _version_flag(parsed_args):
+            return None
         if not hasattr(parsed_args, "_leaf"):
             raise InputRejected.command_not_found(parsed_args._level, list(parsed_args._choices))
         leaf: Leaf = parsed_args._leaf
