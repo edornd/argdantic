@@ -1,4 +1,5 @@
 import argparse
+import functools
 import inspect
 import os
 import types
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, NoReturn, TypeVar, Union, get_args, get_origin, overload
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, create_model
+from pydantic import AliasChoices, AliasPath, BaseModel, Field, TypeAdapter, ValidationError, create_model
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -33,6 +34,8 @@ class FlatMarker:
 Flat = Annotated[T, FlatMarker()]
 Arg = CliPositionalArg
 _POSITIONAL = CliPositionalArg.__metadata__[0]
+# flag names the framework has or will have on every command, after kebab case
+_RESERVED = frozenset({"config", "dry-run", "yes", "filter-output", "help", "h", "schema", "all"})
 
 
 class InputModel(BaseSettings):
@@ -185,6 +188,11 @@ def _format_flag(parsed_args: argparse.Namespace) -> str | None:
     return getattr(parsed_args, "_format", None)
 
 
+def _version_flag(parsed_args: argparse.Namespace) -> str | None:
+    """The version when --version is set, else None. The root parser has the flag only when the App has a version."""
+    return getattr(parsed_args, "_version", None)
+
+
 def _printer(parsed_args: argparse.Namespace) -> JsonPrinter | HumanPrinter:
     return printer_for(_format_flag(parsed_args), os.environ)
 
@@ -193,6 +201,18 @@ def _raw_key(info: FieldInfo, name: str) -> str:
     """The key pydantic-settings gives a field's value in the raw dict, and the base of its flag."""
     alias = info.validation_alias
     return alias if isinstance(alias, str) else info.alias or name
+
+
+def _flag_names(info: FieldInfo, name: str) -> list[str]:
+    """
+    Every name pydantic-settings makes a flag from: each string alias, or else the first step of the first alias
+    path, or else the field name.
+    """
+    aliases = [info.alias, info.validation_alias]
+    choices = [c for a in aliases for c in (a.choices if isinstance(a, AliasChoices) else [a]) if c is not None]
+    strings = [c for c in choices if isinstance(c, str)]
+    paths = [str(c.path[0]) for c in choices if isinstance(c, AliasPath)]
+    return list(dict.fromkeys(strings or paths[:1] or [name]))
 
 
 def _is_flat(annotation: Any) -> bool:
@@ -240,10 +260,18 @@ def _check_type(param: inspect.Parameter) -> None:
         )
 
 
-def _check_names(owners: list[tuple[str, str]]) -> None:
-    """Raise when two parameters or Flat fields use the same top-level name, as a flag or a positional."""
+def _check_names(owners: list[tuple[str, str, bool]]) -> None:
+    """
+    Raise when two parameters or Flat fields use the same top-level name, or a flag uses a reserved name.
+
+    Each owner is (name, owner text, whether the name is a flag). A positional makes no flag, so it may use a
+    reserved name.
+    """
     seen: dict[str, str] = {}
-    for name, owner in owners:
+    for name, owner, is_flag in owners:
+        if is_flag and name in _RESERVED:
+            flag = f"-{name}" if len(name) == 1 else f"--{name}"
+            raise ValueError(f"{owner} uses the flag `{flag}`, which argdantic reserves; pick another name")
         if name in seen:
             raise ValueError(f"{seen[name]} and {owner} both use the name `{name}`")
         seen[name] = owner
@@ -260,7 +288,7 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
     flag_fields: dict[str, Any] = {}
     flat: dict[str, frozenset[str]] = {}
     model_params: dict[str, ModelParam] = {}
-    owners: list[tuple[str, str]] = []
+    owners: list[tuple[str, str, bool]] = []
     positionals: list[str] = []
     variadic: str | None = None
     for param_name, param in signature.parameters.items():
@@ -307,11 +335,11 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
         if model_class is None or not is_flat:
             flag_fields[param_name] = fields[param_name]
             owner = f"positional `{param_name}`" if positional else f"`{param_name}`"
-            owners.append((_kebab_case(_raw_key(declared, param_name)), owner))
+            owners.extend((_kebab_case(name), owner, not positional) for name in _flag_names(declared, param_name))
             continue
         flag_fields.update(_flat_fields(param_name, model_class, model_params[param_name].instance))
         keys = [_raw_key(info, name) for name, info in model_class.model_fields.items()]
-        owners.extend((_kebab_case(key), f"`{param_name}: Flat[{model_class.__name__}]`") for key in keys)
+        owners.extend((_kebab_case(key), f"`{param_name}: Flat[{model_class.__name__}]`", True) for key in keys)
         flat[param_name] = frozenset(keys)
     _check_names(owners)
 
@@ -388,7 +416,7 @@ class Parser(argparse.ArgumentParser):
 
 def _flags(parser: argparse.ArgumentParser) -> list[str]:
     """
-    Every flag spelling a leaf accepts, except help.
+    Every flag spelling a parser accepts, except help.
 
     argparse has no public way to list the flags of a parser, so this reads its private `_actions`.
     """
@@ -431,11 +459,13 @@ class App:
             command line.
         description: the help text, printed as written after the common indentation is removed. Its first line is
             the summary in the parent's `--help`.
+        version: what `--version` prints. Without it, there is no `--version`. A mounted App ignores it.
     """
 
-    def __init__(self, name: str, *, description: str | None = None) -> None:
+    def __init__(self, name: str, *, description: str | None = None, version: str | None = None) -> None:
         self.name = name
         self.description = inspect.cleandoc(description) if description else None
+        self.version = version
         self._children: dict[str, CommandSpec | App] = {}
 
     @overload
@@ -505,6 +535,14 @@ class App:
         parser.add_argument(
             "--json", dest="_format", action="store_const", const=OutputFormat.JSON.value, help="same as --format json"
         )
+        if self.version is not None:
+            parser.add_argument(
+                "--version",
+                dest="_version",
+                action="store_const",
+                const=self.version,
+                help="print the version and exit",
+            )
         self._add_children(parser)
         return parser
 
@@ -554,8 +592,11 @@ class App:
             report = report_for(error)
             _printer(parsed_args).error(report)
             raise SystemExit(report.exit_code) from None
-        if data is not None:
-            _printer(parsed_args).result(data)
+        printer = _printer(parsed_args)
+        if (version := _version_flag(parsed_args)) is not None:
+            printer.version(self.name, version)
+        elif data is not None:
+            printer.result(data)
         raise SystemExit(ExitCode.OK)
 
     @staticmethod
@@ -576,20 +617,31 @@ class App:
         return raw
 
     def _run(self, argv: Sequence[str] | None, parsed_args: argparse.Namespace) -> Any:
-        """The result dumped to JSON-compatible data, or None when there is nothing to print."""
-        parsed_args, leftovers = self._parser().parse_known_args(argv, parsed_args)
+        """The result dumped to JSON-compatible data, or None when there is nothing to print or --version is set."""
+        parser = self._parser()
+        parsed_args, leftovers = parser.parse_known_args(argv, parsed_args)
         check_format(_format_flag(parsed_args), os.environ)
+        if _version_flag(parsed_args) is not None:
+            return None
         if not hasattr(parsed_args, "_leaf"):
             raise InputRejected.command_not_found(parsed_args._level, list(parsed_args._choices))
         leaf: Leaf = parsed_args._leaf
         spec = leaf.spec
-        flat, positionals = frozenset(spec.flat), frozenset(spec.positionals)
+        reject = functools.partial(
+            InputRejected.from_parse,
+            spec.model,
+            leftovers,
+            leaf.flags,
+            flat=frozenset(spec.flat),
+            positionals=frozenset(spec.positionals),
+            global_flags=_flags(parser),
+        )
         try:
             command_inputs = spec.model(**self._inputs(leaf, parsed_args))
         except (ValidationError, SettingsError) as error:
-            raise InputRejected.from_parse(spec.model, leftovers, leaf.flags, error, flat, positionals) from None
+            raise reject(error) from None
         if leftovers:
-            raise InputRejected.from_parse(spec.model, leftovers, leaf.flags, flat=flat, positionals=positionals)
+            raise reject()
         by_keyword = dict(command_inputs)
         by_place = [by_keyword.pop(name) for name in spec.positional_only]
         unpacked = by_keyword.pop(spec.var_positional) if spec.var_positional else []

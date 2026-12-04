@@ -36,14 +36,14 @@ def test_command_prints_result_as_json(run: Run) -> None:
 
 @pytest.mark.parametrize(
     ("argv", "expected"),
-    [([], False), (["--dry-run"], True), (["--dry-run", "--no-dry-run"], False)],
+    [([], False), (["--force"], True), (["--force", "--no-force"], False)],
 )
 def test_bool_parameter_gets_on_and_off_flags(argv: list[str], expected: bool, run: Run) -> None:
     app = App("notes")
 
     @app.command
-    def delete(dry_run: bool = False) -> bool:
-        return dry_run
+    def delete(force: bool = False) -> bool:
+        return force
 
     result = run(app, ["delete", *argv])
 

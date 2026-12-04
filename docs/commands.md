@@ -23,6 +23,8 @@ def add(
 
 Flags must be spelled in full. argdantic does not expand a prefix such as `--ti` to `--title`.
 
+argdantic reserves these flag names: `--config`, `--dry-run`, `--yes`, `--filter-output`, `--help`, `-h`, `--schema` and `--all`. A parameter, an alias or a Flat field that gives one of these flags makes `@app.command` raise `ValueError`. This includes each name in `AliasChoices` and the first step of an `AliasPath`. A positional makes no flag, so it can have one of these names. `--format`, `--json` and `--version` belong only to the root App, so a command can have flags with these names.
+
 Input comes from flags and the defaults in code. A `BaseSettings` parameter also reads environment variables, see [Environment variables](#environment-variables).
 
 ## Positionals

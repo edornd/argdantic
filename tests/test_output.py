@@ -201,6 +201,19 @@ def test_human_error_ends_with_the_hint(run: Run) -> None:
 
 
 @pytest.mark.usefixtures("human")
+def test_human_error_shows_the_placement_hint(run: Run, notes_app: App) -> None:
+    outcome = run(notes_app, ["add", "--json"])
+
+    assert outcome == (
+        2,
+        "",
+        "Error (VALIDATION_ERROR): invalid input\n"
+        '  json: unknown flag --json (got "--json", from flag)\n'
+        "Hint: put --json before the command\n",
+    )
+
+
+@pytest.mark.usefixtures("human")
 def test_human_field_line_drops_missing_parts(run: Run, notes_app: App) -> None:
     outcome = run(notes_app, [])
 
@@ -226,16 +239,16 @@ def test_human_field_line_shows_a_received_value_that_is_not_json(run: Run) -> N
     app = App("ml")
 
     @app.command
-    def train(config: Config = Config()) -> None:  # noqa: B008
+    def train(setup: Config = Config()) -> None:  # noqa: B008
         pass
 
-    outcome = run(app, ["train", "--config.epochs", "20"])
+    outcome = run(app, ["train", "--setup.epochs", "20"])
 
     assert outcome == (
         2,
         "",
         "Error (VALIDATION_ERROR): invalid input\n"
-        '  config: Value error, too many epochs (got {"out": "runs", "epochs": "20"}, from flag)\n',
+        '  setup: Value error, too many epochs (got {"out": "runs", "epochs": "20"}, from flag)\n',
     )
 
 
@@ -250,3 +263,91 @@ def test_unknown_error_is_human_text(run: Run, monkeypatch: pytest.MonkeyPatch) 
     outcome = run(app, ["add"])
 
     assert outcome == (1, "", "Error (UNKNOWN): disk full\n")
+
+
+def _versioned_app(calls: list[str]) -> App:
+    """`cli` at version 1.2.3, with a group `notes` (command `add`, which records each call) at version 9.9."""
+    notes = App("notes", version="9.9")
+
+    @notes.command
+    def add(title: str = "untitled") -> str:
+        calls.append(title)
+        return title
+
+    app = App("cli", version="1.2.3")
+    app.add(notes)
+    return app
+
+
+@pytest.mark.usefixtures("human")
+def test_version_flag_prints_name_and_version(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version"])
+
+    assert outcome == (0, "cli 1.2.3\n", "")
+
+
+@pytest.mark.parametrize("argv", [["--json", "--version"], ["--version", "--format", "json"]])
+@pytest.mark.usefixtures("human")
+def test_version_flag_prints_json(run: Run, calls: list[str], argv: list[str]) -> None:
+    outcome = run(_versioned_app(calls), argv)
+
+    assert outcome.code == 0
+    assert outcome.json() == {"name": "cli", "version": "1.2.3"}
+
+
+def test_version_flag_reads_the_format_from_env(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version"])
+
+    assert outcome == (0, '{"name": "cli", "version": "1.2.3"}\n', "")
+
+
+def test_version_flag_does_not_run_the_command(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "notes", "add", "--title", "milk", "--bogus"])
+
+    assert outcome.code == 0
+    assert outcome.json() == {"name": "cli", "version": "1.2.3"}
+    assert calls == []
+
+
+@pytest.mark.usefixtures("human")
+def test_version_flag_with_an_invalid_format_is_rejected(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "--format", "xml"])
+
+    assert outcome.code == 2
+    assert outcome.out == ""
+
+
+def test_version_flag_needs_no_command(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "notes"])
+
+    assert outcome == (0, '{"name": "cli", "version": "1.2.3"}\n', "")
+
+
+def test_unknown_command_wins_over_the_version_flag(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["--version", "notes", "nope"])
+
+    assert (outcome.code, outcome.json()["code"]) == (2, "COMMAND_NOT_FOUND")
+
+
+def test_app_without_version_has_no_version_flag(run: Run, echo_app: App) -> None:
+    outcome = run(echo_app, ["--version", "say"])
+
+    assert outcome.code == 2
+    assert outcome.json()["field_errors"][0]["code"] == "unknown_flag"
+    assert "hint" not in outcome.json()
+
+
+def test_mounted_app_version_adds_no_flag(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["notes", "--version", "add"])
+
+    assert outcome.code == 2
+    assert outcome.json()["hint"] == "put --version before the command"
+    assert calls == []
+
+
+def test_version_flag_after_the_command_gets_a_hint(run: Run, calls: list[str]) -> None:
+    outcome = run(_versioned_app(calls), ["notes", "add", "--version"])
+
+    assert outcome.code == 2
+    assert outcome.json()["hint"] == "put --version before the command"
+    assert calls == []

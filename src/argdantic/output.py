@@ -19,10 +19,12 @@ _FORMAT_NAMES = frozenset(member.value for member in OutputFormat)
 
 def printer_for(flag: str | None, environ: Mapping[str, str]) -> "JsonPrinter | HumanPrinter":
     """
-    The printer for the output format of a run. Both printers have `result(data)` and `error(report)`.
+    The printer for the output format of a run.
 
     The flag comes first, then ARGD_FORMAT. A missing value is skipped, and so is an empty ARGD_FORMAT, the shell
     idiom for unsetting it. The first valid value wins, and with none the format is human.
+
+    Both printers have `result(data)`, `error(report)` and `version(name, version)`.
     """
     valid = (value for value, _ in _format_values(flag, environ) if value in _FORMAT_NAMES)
     if next(valid, OutputFormat.HUMAN) == OutputFormat.JSON:
@@ -108,6 +110,9 @@ class JsonPrinter:
     def error(self, report: ErrorReport) -> None:
         print(json.dumps(report.model_dump(mode="json", exclude_none=True)))
 
+    def version(self, name: str, version: str) -> None:
+        print(json.dumps({"name": name, "version": version}))
+
 
 class HumanPrinter:
     """A string result as it is, any other result as indented JSON, and errors as text on stderr."""
@@ -124,6 +129,9 @@ class HumanPrinter:
 
     def error(self, report: ErrorReport) -> None:
         self._styler.text(_error_segments(report), sys.stderr)
+
+    def version(self, name: str, version: str) -> None:
+        print(f"{name} {version}")
 
 
 def _error_segments(report: ErrorReport) -> list[tuple[str, str]]:

@@ -39,6 +39,13 @@ $ python notes.py --json add --title milk --colour red
 {"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "field_errors": [{"path": "colour", "code": "unknown_flag", "message": "unknown flag --colour", "received": "--colour", "allowed": ["--title", "--priority"], "source": "flag"}]}
 ```
 
+A flag in the wrong place is an unknown flag too, and the error has a hint. A global flag, such as `--json`, goes before the command name. A command flag goes after it:
+
+```console
+$ python notes.py --json --priority=2 add --title milk
+{"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "hint": "put --priority after the command", "field_errors": [{"path": "priority", "code": "unknown_flag", "message": "unknown flag --priority", "received": "--priority", "allowed": ["--title", "--priority"], "source": "flag"}]}
+```
+
 A value outside a `Literal` lists the accepted values:
 
 ```console

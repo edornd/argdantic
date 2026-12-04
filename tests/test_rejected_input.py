@@ -627,6 +627,50 @@ def test_unknown_flag_before_the_command_is_an_unknown_flag(cli_app: App, calls:
     assert (field_error["path"], field_error["code"], field_error["received"]) == ("colour", "unknown_flag", "--colour")
 
 
+@pytest.mark.parametrize(
+    ("argv", "received", "hint"),
+    [
+        (["notes", "add", "--title", "milk", "--json"], ["--json"], "put --json before the command"),
+        (["notes", "add", "--title", "milk", "--format=json"], ["--format"], "put --format before the command"),
+        (["notes", "add", "--format", "json", "--title", "milk"], ["--format"], "put --format before the command"),
+        # a group has no global flags either
+        (["notes", "--json", "add", "--title", "milk"], ["--json"], "put --json before the command"),
+        (
+            ["notes", "add", "--json", "--title", "milk", "--format=json"],
+            ["--json", "--format"],
+            "put --json, --format before the command",
+        ),
+        (["--title=milk", "notes", "add"], ["--title"], "put --title after the command"),
+        (
+            ["--title=milk", "notes", "add", "--json"],
+            ["--title", "--json"],
+            "put --json before the command; put --title after the command",
+        ),
+    ],
+)
+def test_misplaced_global_or_command_flag_gets_a_hint(
+    argv: list[str],
+    received: list[str],
+    hint: str,
+    cli_app: App,
+    calls: list[str],
+    run: Run,
+) -> None:
+    result = run(cli_app, argv)
+
+    assert result.code == 2
+    assert calls == []
+    assert result.json()["hint"] == hint
+    unknown = [error for error in result.json()["field_errors"] if error["code"] == "unknown_flag"]
+    assert [error["received"] for error in unknown] == received
+
+
+def test_unknown_flag_that_no_parser_accepts_gets_no_hint(cli_app: App, run: Run) -> None:
+    result = run(cli_app, ["notes", "add", "--title", "milk", "--colour"])
+
+    assert "hint" not in result.json()
+
+
 def test_app_without_commands_has_no_choices(run: Run) -> None:
     result = run(App("empty"), [])
 

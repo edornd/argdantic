@@ -3,6 +3,8 @@ from typing import Annotated, Any, Literal
 import pytest
 from conftest import Run
 from pydantic import (
+    AliasChoices,
+    AliasPath,
     BaseModel,
     ConfigDict,
     Field,
@@ -14,7 +16,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from argdantic import App, Flat
+from argdantic import App, Arg, Flat
 
 
 class Optim(BaseModel):
@@ -111,7 +113,7 @@ class Width(BaseModel):
 
 
 NINE_EPOCHS = Serialized(epochs=9)
-CONFIG_FIELD = Field(alias="config", description="the config")
+CONFIG_FIELD = Field(alias="setup", description="the setup")
 
 
 class Env(BaseSettings):
@@ -248,7 +250,7 @@ def test_all_default_model_parameter_keeps_its_field_alias(run: Run) -> None:
     def train(cfg: TrainConfig = CONFIG_FIELD) -> TrainConfig:
         return cfg
 
-    result = run(app, ["train", "--config.epochs", "4"])
+    result = run(app, ["train", "--setup.epochs", "4"])
 
     assert result.json() == {"optim": {"lr": 0.1}, "epochs": 4}
 
@@ -365,6 +367,11 @@ def _alias_and_plain(cfg: Flat[Aliased], steps: int = 1) -> None: ...
 def _annotated_alias(cfg: Flat[Optim], rate: Annotated[float, Field(alias="lr")] = 1.0) -> None: ...
 
 
+def _alias_choices_and_plain(
+    rate: Annotated[float, Field(validation_alias=AliasChoices("r", "lr"))] = 1.0, lr: float = 1.0
+) -> None: ...
+
+
 @pytest.mark.parametrize(
     ("fn", "match"),
     [
@@ -372,6 +379,7 @@ def _annotated_alias(cfg: Flat[Optim], rate: Annotated[float, Field(alias="lr")]
         (_flat_and_plain, "`optim: Flat\\[Optim\\]` and `lr` both use the name `lr`"),
         (_alias_and_plain, "`cfg: Flat\\[Aliased\\]` and `steps` both use the name `steps`"),
         (_annotated_alias, "`cfg: Flat\\[Optim\\]` and `rate` both use the name `lr`"),
+        (_alias_choices_and_plain, "`rate` and `lr` both use the name `lr`"),
     ],
 )
 def test_flag_name_clash_raises_at_definition(fn: Any, match: str) -> None:
@@ -379,6 +387,77 @@ def test_flag_name_clash_raises_at_definition(fn: Any, match: str) -> None:
 
     with pytest.raises(ValueError, match=match):
         app.command(fn)
+
+
+class Schema(BaseModel):
+    schema_: int = Field(1, alias="schema")
+
+
+def _plain_dry_run(dry_run: bool = False) -> None: ...
+
+
+def _plain_help(help: int = 1) -> None: ...
+
+
+def _short_h(h: int = 1) -> None: ...
+
+
+def _alias_yes(confirm: Annotated[bool, Field(alias="yes")] = False) -> None: ...
+
+
+def _model_config(config: Optim = Optim()) -> None: ...  # noqa: B008
+
+
+def _flat_schema(cfg: Flat[Schema]) -> None: ...
+
+
+def _alias_choice(path: Annotated[str, Field(validation_alias=AliasChoices("p", "config"))] = "") -> None: ...
+
+
+def _alias_path(confirm: Annotated[list[bool], Field(validation_alias=AliasPath("yes", 0))] = []) -> None: ...  # noqa: B006
+
+
+@pytest.mark.parametrize(
+    ("fn", "match"),
+    [
+        (_plain_dry_run, "`dry_run` uses the flag `--dry-run`, which argdantic reserves"),
+        (_plain_help, "`help` uses the flag `--help`, which argdantic reserves"),
+        (_short_h, "`h` uses the flag `-h`, which argdantic reserves"),
+        (_alias_yes, "`confirm` uses the flag `--yes`, which argdantic reserves"),
+        (_model_config, "`config` uses the flag `--config`, which argdantic reserves"),
+        (_flat_schema, "`cfg: Flat\\[Schema\\]` uses the flag `--schema`, which argdantic reserves"),
+        (_alias_choice, "`path` uses the flag `--config`, which argdantic reserves"),
+        (_alias_path, "`confirm` uses the flag `--yes`, which argdantic reserves"),
+    ],
+)
+def test_reserved_flag_name_raises_at_definition(fn: Any, match: str) -> None:
+    app = App("ml")
+
+    with pytest.raises(ValueError, match=match):
+        app.command(fn)
+
+
+def test_positional_may_use_a_reserved_name(run: Run) -> None:
+    app = App("ml")
+
+    @app.command
+    def show(config: Arg[str]) -> str:
+        return config
+
+    assert run(app, ["show", "a.toml"]).json() == "a.toml"
+
+
+@pytest.mark.filterwarnings('ignore:Field name "json":UserWarning')
+def test_global_flag_names_are_free_for_a_command(run: Run) -> None:
+    app = App("ml")
+
+    @app.command
+    def export(format: str = "csv", json: bool = False, version: int = 1) -> list[Any]:
+        return [format, json, version]
+
+    result = run(app, ["export", "--format", "tsv", "--json", "--version", "2"])
+
+    assert result.json() == ["tsv", True, 2]
 
 
 def test_flat_parameter_name_may_match_a_field_of_another_flat_model(run: Run) -> None:
