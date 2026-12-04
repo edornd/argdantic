@@ -1,4 +1,5 @@
 import functools
+import re
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
@@ -145,6 +146,22 @@ def _untyped_variadic(*title) -> None: ...
 @pytest.mark.parametrize("fn", [_untyped, _untyped_positional, _untyped_variadic])
 def test_parameter_without_a_type_raises_at_definition(fn: Any) -> None:
     with pytest.raises(TypeError, match="parameter 'title' needs a type, such as `title: str`"):
+        App("notes").command(fn)
+
+
+def _typed_kwargs(**opts: str) -> None: ...
+
+
+def _untyped_kwargs(**opts) -> None: ...
+
+
+@pytest.mark.parametrize("fn", [_typed_kwargs, _untyped_kwargs])
+def test_kwargs_parameter_raises_at_definition(fn: Any) -> None:
+    message = (
+        "parameter '**opts' is not supported; use a parameter typed with a dict, "
+        "such as `opts: dict[str, str]`, or a pydantic model"
+    )
+    with pytest.raises(TypeError, match=re.escape(message)):
         App("notes").command(fn)
 
 

@@ -249,7 +249,16 @@ def _annotation(param: inspect.Parameter) -> Any:
 
 
 def _check_type(param: inspect.Parameter) -> None:
-    """Raise when the parameter has no type, or has `Any` or `Any | None`, which always get a str from the CLI."""
+    """
+    Raise when the parameter is `**kwargs`, has no type, or has `Any` or `Any | None`.
+
+    `Any` and `Any | None` always get a str from the CLI.
+    """
+    if param.kind is param.VAR_KEYWORD:
+        raise TypeError(
+            f"parameter '**{param.name}' is not supported; use a parameter typed with a dict, "
+            f"such as `{param.name}: dict[str, str]`, or a pydantic model"
+        )
     if param.annotation is param.empty:
         raise TypeError(f"parameter '{param.name}' needs a type, such as `{param.name}: str`")
     written = get_args(param.annotation)[0] if get_origin(param.annotation) is Annotated else param.annotation
