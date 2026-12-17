@@ -39,9 +39,6 @@ docs = [
     "mkdocs-material>=9.8.0",
 ]
 
-[tool.uv.workspace]
-members = ["bench"]
-
 [tool.ruff]
 line-length = 120
 target-version = "py311"

@@ -2,12 +2,6 @@ version = 1
 revision = 3
 requires-python = ">=3.11"
 
-[manifest]
-members = [
-    "argdantic",
-    "argdantic-bench",
-]
-
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -58,17 +52,6 @@ dev = [
     { name = "ty", specifier = "==0.0.89" },
 ]
 docs = [{ name = "mkdocs-material", specifier = ">=9.8.0" }]
-
-[[package]]
-name = "argdantic-bench"
-version = "0.0.0"
-source = { editable = "bench" }
-dependencies = [
-    { name = "argdantic" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "argdantic", editable = "." }]
 
 [[package]]
 name = "babel"
