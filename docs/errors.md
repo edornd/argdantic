@@ -39,7 +39,7 @@ $ python notes.py --json add --title milk --prio 2
 {"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "hint": "did you mean --priority?", "field_errors": [{"path": "prio", "code": "unknown_flag", "message": "unknown flag --prio", "received": "--prio", "allowed": ["--title", "--priority"], "source": "flag"}]}
 ```
 
-A flag whose last dotted part matches comes first, so `--lr` finds `--optim.lr`. Otherwise the hint names the flags with a similar spelling. With no close flag, the hint points to `--help`:
+The hint names the flags with the same last dotted part, so `--lr` finds `--optim.lr`, and `_` counts as `-`. If no flag has it, the hint names the flags with a similar spelling, at most three. With several unknown flags, the hint has one part for each flag. With no close flag, the hint points to `--help`:
 
 ```console
 $ python notes.py --json add --title milk --colour red

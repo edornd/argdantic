@@ -720,7 +720,7 @@ def test_unknown_flag_gets_a_hint_with_the_closest_flags(flag: str, hint: str, l
     assert result.json()["hint"] == hint
 
 
-def test_two_unknown_flags_get_one_suggestion_each(launch_app: App, run: Run) -> None:
+def test_each_unknown_flag_with_a_close_flag_gets_its_own_suggestion(launch_app: App, run: Run) -> None:
     result = run(launch_app, ["launch", "--lr", "1", "--colour", "red", "--precision", "bf16-mixed"])
 
     assert result.json()["hint"] == (
@@ -745,10 +745,37 @@ def test_flag_suggestion_does_not_change_allowed(launch_app: App, run: Run) -> N
     ]
 
 
-def test_misplaced_flag_gets_only_the_placement_hint(launch_app: App, run: Run) -> None:
+def test_misplaced_flag_gets_the_placement_hint_and_a_misspelled_flag_a_suggestion(launch_app: App, run: Run) -> None:
     result = run(launch_app, ["launch", "--lr", "1", "--json"])
 
-    assert result.json()["hint"] == "put --json before the command"
+    assert result.json()["hint"] == "put --json before the command; did you mean --optim.lr?"
+
+
+def test_repeated_unknown_flag_gets_one_suggestion(launch_app: App, run: Run) -> None:
+    result = run(launch_app, ["launch", "--lr", "1", "--lr=2"])
+
+    assert result.json()["hint"] == "did you mean --optim.lr?"
+
+
+def test_suggestion_names_at_most_three_flags(run: Run) -> None:
+    class Part(BaseModel):
+        name: str = "x"
+
+    class Parts(BaseModel):
+        a: Part = Part()
+        b: Part = Part()
+        c: Part = Part()
+        d: Part = Part()
+
+    app = App("lab")
+
+    @app.command
+    def launch(config: Flat[Parts]) -> None:
+        """Start a run."""
+
+    result = run(app, ["launch", "--name", "y"])
+
+    assert result.json()["hint"] == "did you mean --a.name, --b.name or --c.name?"
 
 
 def test_app_without_commands_has_no_choices(run: Run) -> None:

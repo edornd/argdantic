@@ -166,7 +166,9 @@ class InputRejected(Exception):
         """
         field_errors = _leftover_errors(leftovers, valid_flags)
         unknown = list(dict.fromkeys(str(error.received) for error in field_errors if error.code == "unknown_flag"))
-        hint = _placement_hint(unknown, valid_flags, global_flags) or _suggestion_hint(unknown, valid_flags)
+        misspelled = [flag for flag in unknown if flag not in valid_flags and flag not in global_flags]
+        hints = (_placement_hint(unknown, valid_flags, global_flags), _suggestion_hint(misspelled, valid_flags))
+        hint = "; ".join(hint for hint in hints if hint) or None
         if isinstance(error, SettingsError):
             # pydantic-settings names the field only in the message of a malformed JSON value
             return cls(str(error), field_errors, hint=hint)
@@ -373,6 +375,9 @@ def _placement_hint(unknown: list[str], command_flags: Collection[str], global_f
     return "; ".join(f"put {names} {place} the command" for names, place in places) or None
 
 
+_MAX_SUGGESTIONS = 3
+
+
 def _suggestion_hint(unknown: list[str], valid_flags: Collection[str]) -> str | None:
     """
     The valid flags close to each unknown flag, or a pointer to `--help` when none is close.
@@ -393,7 +398,7 @@ def _closest_flags(flag: str, valid_flags: Collection[str]) -> list[str]:
     """The valid flags with the same last dotted part as `flag`, else its close matches. `_` counts as `-`."""
     flag = flag.replace("_", "-")
     same_last = [valid for valid in valid_flags if _last_part(valid) == _last_part(flag)]
-    return same_last or difflib.get_close_matches(flag, valid_flags)
+    return (same_last or difflib.get_close_matches(flag, valid_flags))[:_MAX_SUGGESTIONS]
 
 
 def _last_part(flag: str) -> str:
@@ -401,6 +406,7 @@ def _last_part(flag: str) -> str:
 
 
 def _either(flags: list[str]) -> str:
+    """`--a`, `--a or --b`, `--a, --b or --c`."""
     return flags[0] if len(flags) == 1 else f"{', '.join(flags[:-1])} or {flags[-1]}"
 
 
