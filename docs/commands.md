@@ -8,7 +8,7 @@ Each parameter becomes a flag named after it in kebab case, unless it is a [posi
 
 - A parameter without a default is required.
 - A parameter with a default is optional.
-- A `bool` parameter gets a pair of flags, `--pinned` and `--no-pinned`.
+- A `bool` or `bool | None` parameter gets a pair of flags, `--pinned` and `--no-pinned`.
 
 pydantic's `Field` adds constraints and a description. Put it in an `Annotated` type hint or use it as the default, as in a pydantic model:
 
