@@ -2,6 +2,7 @@ import argparse
 import functools
 import inspect
 import os
+import re
 import types
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -36,6 +37,9 @@ Arg = CliPositionalArg
 _POSITIONAL = CliPositionalArg.__metadata__[0]
 # flag names the framework has or will have on every command, after kebab case
 _RESERVED = frozenset({"config", "dry-run", "yes", "filter-output", "help", "h", "schema", "all"})
+# the help text pydantic-settings writes for a model parameter whose default is None
+_UNDEFINED_DEFAULT = re.compile(r"\A(default: \S+) \(undefined\)$", re.MULTILINE)
+_IFDEF_REQUIRED = "(ifdef: required)"
 
 
 class InputModel(BaseSettings):
@@ -45,6 +49,7 @@ class InputModel(BaseSettings):
         cli_kebab_case=True,
         cli_implicit_flags=True,
         cli_avoid_json=True,
+        cli_hide_none_type=True,
     )
 
     @classmethod
@@ -450,6 +455,24 @@ def _defer_missing_positionals(parser: argparse.ArgumentParser) -> None:
             action.required = False
 
 
+def _tidy_help(parser: argparse.ArgumentParser) -> None:
+    """
+    Reword the help text that pydantic-settings writes for a model parameter whose default is `None`.
+
+    The help section of the model's flags starts with `default: None (undefined)`, which loses `(undefined)`. A
+    required field of the model says that it is required only when a flag of the model is given, not
+    `(ifdef: required)`. pydantic-settings has no option for these texts, and argparse has no public way to list the
+    argument groups and actions of a parser, so this reads its private `_action_groups` and `_actions`.
+    """
+    for group in parser._action_groups:
+        if group.description:
+            group.description = _UNDEFINED_DEFAULT.sub(r"\1", group.description)
+    for action in parser._actions:
+        if action.help and _IFDEF_REQUIRED in action.help:
+            prefix = action.option_strings[0].rpartition(".")[0]
+            action.help = action.help.replace(_IFDEF_REQUIRED, f"(required if any {prefix}.* flag is given)")
+
+
 @dataclass(frozen=True)
 class Leaf:
     """What a run needs from the subparser argparse picked."""
@@ -589,6 +612,7 @@ class App:
             )
             source = CliSettingsSource(child.flag_model, root_parser=subparser)
             _defer_missing_positionals(subparser)
+            _tidy_help(subparser)
             subparser.set_defaults(_leaf=Leaf(child, source, _flags(subparser)))
 
     def __call__(self, argv: Sequence[str] | None = None) -> NoReturn:
