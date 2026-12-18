@@ -12,7 +12,8 @@ import inspect
 import os
 import re
 import types
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, NoReturn, TypeVar, Union, get_args, get_origin, overload
@@ -58,6 +59,7 @@ class InputModel(BaseSettings):
         cli_implicit_flags=True,
         cli_avoid_json=True,
         cli_hide_none_type=True,
+        cli_enforce_required=True,
     )
 
     @classmethod
@@ -406,6 +408,26 @@ class Parser(argparse.ArgumentParser):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("formatter_class", argparse.RawDescriptionHelpFormatter)
         super().__init__(*args, **kwargs)
+        self.required_flags: list[argparse.Action] = []
+
+    def format_usage(self) -> str:
+        with self._required_shown():
+            return super().format_usage()
+
+    def format_help(self) -> str:
+        with self._required_shown():
+            return super().format_help()
+
+    @contextmanager
+    def _required_shown(self) -> Generator[None]:
+        """Mark the required flags as required while help is written, so the usage line has no brackets for them."""
+        for action in self.required_flags:
+            action.required = True
+        try:
+            yield
+        finally:
+            for action in self.required_flags:
+                action.required = False
 
     def error(self, message: str) -> NoReturn:
         raise InputRejected(message)
@@ -450,17 +472,20 @@ def _flags(parser: argparse.ArgumentParser) -> list[str]:
     ]
 
 
-def _defer_missing_positionals(parser: argparse.ArgumentParser) -> None:
+def _defer_required(parser: Parser) -> None:
     """
-    Let pydantic report a missing positional as a `missing` field error.
+    Let pydantic report a missing flag or positional as a `missing` field error, so one error lists all of them.
 
-    argparse checks only `required` before it rejects a missing positional, and only as text. The usage line comes
-    from `nargs`, so it stays correct. argparse then leaves the value unset, as for a missing required flag. argparse
-    has no public way to list the actions of a parser, so this reads its private `_actions`.
+    argparse rejects a missing required value as text, and stops at the first. So no action stays required while
+    parsing: argparse leaves the value unset, and pydantic reports it. The required flags go to
+    `parser.required_flags`, so that help still shows them as required. The usage of a positional comes from `nargs`,
+    so it stays correct. argparse has no public way to list the actions of a parser, so this reads its private
+    `_actions`.
     """
     for action in parser._actions:
-        if not action.option_strings:
-            action.required = False
+        if action.required and action.option_strings:
+            parser.required_flags.append(action)
+        action.required = False
 
 
 def _tidy_help(parser: argparse.ArgumentParser) -> None:
@@ -586,7 +611,7 @@ class App:
         self._add_children(parser)
         return parser
 
-    def _add_children(self, parser: argparse.ArgumentParser) -> None:
+    def _add_children(self, parser: Parser) -> None:
         """
         Add a subparser for each child, recursively for groups.
 
@@ -619,7 +644,7 @@ class App:
                 allow_abbrev=False,
             )
             source = CliSettingsSource(child.flag_model, root_parser=subparser)
-            _defer_missing_positionals(subparser)
+            _defer_required(subparser)
             _tidy_help(subparser)
             subparser.set_defaults(_leaf=Leaf(child, source, _flags(subparser)))
 

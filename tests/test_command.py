@@ -8,7 +8,7 @@ import pytest
 from conftest import Run
 from pydantic import BaseModel, Field
 
-from argdantic import App, Arg
+from argdantic import App, Arg, Flat
 from argdantic.app import CommandSpec, SafetyHints
 
 
@@ -297,3 +297,53 @@ def test_field_default_description_wins_over_docstring(run: Run) -> None:
     assert "from the field" in result.out
     assert "from the docstring" not in result.out
     assert "most notes to keep." in result.out
+
+
+class Size(BaseModel):
+    size: int
+    unit: str = "px"
+
+
+def _required_app() -> App:
+    app = App("demo")
+
+    @app.command
+    def a(name: str, cfg: Size, force: bool, count: int = 1) -> None: ...
+
+    @app.command
+    def b(box: Flat[Size]) -> None: ...
+
+    return app
+
+
+def _usage(out: str) -> str:
+    """The usage line of a help text, with its wrapped lines joined."""
+    return " ".join(out.split("\n\n")[0].split())
+
+
+def test_usage_line_shows_a_required_flag_without_brackets(run: Run) -> None:
+    result = run(_required_app(), ["a", "--help"])
+
+    assert _usage(result.out) == (
+        "usage: demo a [-h] --name str --cfg.size int [--cfg.unit str] --force | --no-force [--count int]"
+    )
+
+
+def test_usage_line_shows_a_required_flat_field_without_brackets(run: Run) -> None:
+    result = run(_required_app(), ["b", "--help"])
+
+    assert _usage(result.out) == "usage: demo b [-h] --size int [--unit str]"
+
+
+def test_missing_required_flags_give_one_pydantic_error_after_help(run: Run) -> None:
+    app = _required_app()
+    run(app, ["a", "--help"])
+
+    result = run(app, ["a"])
+
+    assert result.code == 2
+    assert [(error["path"], error["code"]) for error in result.json()["field_errors"]] == [
+        ("name", "missing"),
+        ("cfg.size", "missing"),
+        ("force", "missing"),
+    ]

@@ -51,7 +51,7 @@ The docstring becomes the help text:
 
 ```console
 $ python notes.py add --help
-usage: notes add [-h] [--title str] [--priority int]
+usage: notes add [-h] --title str [--priority int]
 
 Add a note.
 
