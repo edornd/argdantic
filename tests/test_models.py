@@ -657,3 +657,61 @@ def test_help_shows_flat_fields_with_descriptions_and_instance_defaults(run: Run
     assert "(default: 5)" in result.out
     assert "optim options" in result.out
     assert "learning rate" in result.out
+
+
+class Size(BaseModel):
+    size: int
+
+
+class Inner(BaseModel):
+    """Inner settings."""
+
+    inner: Size
+
+
+def _optional_app() -> App:
+    app = App("demo")
+
+    @app.command
+    def a(
+        count: int | None = None,
+        label: str | None = None,
+        mode: Literal["x", "y"] | None = None,
+        cfg: Size | None = None,
+        outer: Inner | None = None,
+    ) -> None: ...
+
+    return app
+
+
+def test_help_shows_an_optional_type_without_none(run: Run) -> None:
+    result = run(_optional_app(), ["a", "--help"])
+
+    assert "--count int " in result.out
+    assert "--label str " in result.out
+    assert "--mode {x,y} " in result.out
+    assert "None}" not in result.out
+    assert "(default: None)" in result.out
+
+
+def test_help_of_an_optional_model_has_no_undefined_or_ifdef(run: Run) -> None:
+    result = run(_optional_app(), ["a", "--help"])
+
+    assert "(undefined)" not in result.out
+    assert "ifdef" not in result.out
+    assert "--cfg.size int " in result.out
+    assert "(required if any cfg flag is given)" in result.out
+    assert "(required if any outer.inner flag is given)" in result.out
+    assert "default: None\n" in result.out
+
+
+def test_none_still_parses_for_an_optional_flag(run: Run) -> None:
+    app = App("demo")
+
+    @app.command
+    def a(count: int | None = 1) -> dict[str, int | None]:
+        return {"count": count}
+
+    result = run(app, ["a", "--count", "None"])
+
+    assert result.json() == {"count": None}
