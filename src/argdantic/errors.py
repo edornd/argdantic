@@ -1,4 +1,5 @@
 import dataclasses
+import difflib
 import enum
 import os
 import re
@@ -164,8 +165,8 @@ class InputRejected(Exception):
             global_flags: the flags of the root parser, which go before the command.
         """
         field_errors = _leftover_errors(leftovers, valid_flags)
-        unknown = [str(error.received) for error in field_errors if error.code == "unknown_flag"]
-        hint = _placement_hint(unknown, valid_flags, global_flags)
+        unknown = list(dict.fromkeys(str(error.received) for error in field_errors if error.code == "unknown_flag"))
+        hint = _placement_hint(unknown, valid_flags, global_flags) or _suggestion_hint(unknown, valid_flags)
         if isinstance(error, SettingsError):
             # pydantic-settings names the field only in the message of a malformed JSON value
             return cls(str(error), field_errors, hint=hint)
@@ -364,13 +365,43 @@ def _placement_hint(unknown: list[str], command_flags: Collection[str], global_f
     before the command, and the command reads its flags after it. So a leftover global flag came after the command,
     and a leftover command flag came before it.
     """
-    flags = list(dict.fromkeys(unknown))
     places = [
         (", ".join(misplaced), place)
         for known, place in ((global_flags, "before"), (command_flags, "after"))
-        if (misplaced := [flag for flag in flags if flag in known])
+        if (misplaced := [flag for flag in unknown if flag in known])
     ]
     return "; ".join(f"put {names} {place} the command" for names, place in places) or None
+
+
+def _suggestion_hint(unknown: list[str], valid_flags: Collection[str]) -> str | None:
+    """
+    The valid flags close to each unknown flag, or a pointer to `--help` when none is close.
+
+    The last dotted part comes first, since a nested flag such as `--optim.lr` is too far from `--lr` as a string.
+    """
+    if not unknown:
+        return None
+    found = [(flag, matches) for flag in unknown if (matches := _closest_flags(flag, valid_flags))]
+    if not found:
+        return "run the command with --help to list its flags"
+    if len(unknown) == 1:
+        return f"did you mean {_either(found[0][1])}?"
+    return "; ".join(f"for {flag}, did you mean {_either(matches)}?" for flag, matches in found)
+
+
+def _closest_flags(flag: str, valid_flags: Collection[str]) -> list[str]:
+    """The valid flags with the same last dotted part as `flag`, else its close matches. `_` counts as `-`."""
+    flag = flag.replace("_", "-")
+    same_last = [valid for valid in valid_flags if _last_part(valid) == _last_part(flag)]
+    return same_last or difflib.get_close_matches(flag, valid_flags)
+
+
+def _last_part(flag: str) -> str:
+    return flag.lstrip("-").rsplit(".", 1)[-1]
+
+
+def _either(flags: list[str]) -> str:
+    return flags[0] if len(flags) == 1 else f"{', '.join(flags[:-1])} or {flags[-1]}"
 
 
 def report_for(error: Exception) -> ErrorReport:

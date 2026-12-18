@@ -665,10 +665,90 @@ def test_misplaced_global_or_command_flag_gets_a_hint(
     assert [error["received"] for error in unknown] == received
 
 
-def test_unknown_flag_that_no_parser_accepts_gets_no_hint(cli_app: App, run: Run) -> None:
+def test_unknown_flag_with_no_close_flag_gets_the_help_hint(cli_app: App, run: Run) -> None:
     result = run(cli_app, ["notes", "add", "--title", "milk", "--colour"])
 
-    assert "hint" not in result.json()
+    assert result.json()["hint"] == "run the command with --help to list its flags"
+
+
+class Optim(BaseModel):
+    name: Literal["adamw", "sgd"] = "adamw"
+    lr: float = 0.0003
+    weight_decay: float = 0.01
+
+
+class Trainer(BaseModel):
+    precision: Literal["bf16-mixed", "32-true"] = "32-true"
+
+
+class Launch(BaseModel):
+    project: str = "default"
+    optim: Optim = Optim()
+    trainer: Trainer = Trainer()
+
+
+@pytest.fixture
+def launch_app() -> App:
+    """`lab` with one command `launch`, whose dotted flags have the shape of a training config."""
+    app = App("lab")
+
+    @app.command
+    def launch(config: Flat[Launch], pretrained: bool = True) -> None:
+        """Start a run."""
+
+    return app
+
+
+@pytest.mark.parametrize(
+    ("flag", "hint"),
+    [
+        ("--lr", "did you mean --optim.lr?"),
+        ("--weight-decay", "did you mean --optim.weight-decay?"),
+        ("--weight_decay", "did you mean --optim.weight-decay?"),
+        ("--precision", "did you mean --trainer.precision?"),
+        ("--model.lr", "did you mean --optim.lr?"),
+        ("--optim.learning-rate", "did you mean --optim.name, --optim.lr or --optim.weight-decay?"),
+        ("--optim.learning_rate", "did you mean --optim.name, --optim.lr or --optim.weight-decay?"),
+        ("--no-pretrainde", "did you mean --no-pretrained, --pretrained or --trainer?"),
+        ("--learning-rate", "run the command with --help to list its flags"),
+    ],
+)
+def test_unknown_flag_gets_a_hint_with_the_closest_flags(flag: str, hint: str, launch_app: App, run: Run) -> None:
+    result = run(launch_app, ["launch", flag, "1"])
+
+    assert result.code == 2
+    assert result.json()["hint"] == hint
+
+
+def test_two_unknown_flags_get_one_suggestion_each(launch_app: App, run: Run) -> None:
+    result = run(launch_app, ["launch", "--lr", "1", "--colour", "red", "--precision", "bf16-mixed"])
+
+    assert result.json()["hint"] == (
+        "for --lr, did you mean --optim.lr?; for --precision, did you mean --trainer.precision?"
+    )
+
+
+def test_flag_suggestion_does_not_change_allowed(launch_app: App, run: Run) -> None:
+    result = run(launch_app, ["launch", "--lr", "1"])
+
+    [field_error] = result.json()["field_errors"]
+    assert field_error["allowed"] == [
+        "--project",
+        "--optim",
+        "--optim.name",
+        "--optim.lr",
+        "--optim.weight-decay",
+        "--trainer",
+        "--trainer.precision",
+        "--pretrained",
+        "--no-pretrained",
+    ]
+
+
+def test_misplaced_flag_gets_only_the_placement_hint(launch_app: App, run: Run) -> None:
+    result = run(launch_app, ["launch", "--lr", "1", "--json"])
+
+    assert result.json()["hint"] == "put --json before the command"
 
 
 def test_app_without_commands_has_no_choices(run: Run) -> None:
