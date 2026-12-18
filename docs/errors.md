@@ -32,11 +32,18 @@ Each field error has these keys:
 
 ## Rejected input
 
-Invalid input gives `VALIDATION_ERROR` and exit code 2, with every problem listed at once. An unknown flag lists the flags the command accepts:
+Invalid input gives `VALIDATION_ERROR` and exit code 2, with every problem listed at once. An unknown flag lists the flags the command accepts in `allowed`. The hint names the closest of them:
+
+```console
+$ python notes.py --json add --title milk --prio 2
+{"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "hint": "did you mean --priority?", "field_errors": [{"path": "prio", "code": "unknown_flag", "message": "unknown flag --prio", "received": "--prio", "allowed": ["--title", "--priority"], "source": "flag"}]}
+```
+
+A flag whose last dotted part matches comes first, so `--lr` finds `--optim.lr`. Otherwise the hint names the flags with a similar spelling. With no close flag, the hint points to `--help`:
 
 ```console
 $ python notes.py --json add --title milk --colour red
-{"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "field_errors": [{"path": "colour", "code": "unknown_flag", "message": "unknown flag --colour", "received": "--colour", "allowed": ["--title", "--priority"], "source": "flag"}]}
+{"code": "VALIDATION_ERROR", "message": "invalid input", "retryable": false, "hint": "run the command with --help to list its flags", "field_errors": [{"path": "colour", "code": "unknown_flag", "message": "unknown flag --colour", "received": "--colour", "allowed": ["--title", "--priority"], "source": "flag"}]}
 ```
 
 A flag in the wrong place is an unknown flag too, and the error has a hint. A global flag, such as `--json`, goes before the command name. A command flag goes after it:
