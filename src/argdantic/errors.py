@@ -1,3 +1,9 @@
+"""
+Error types, and the mapping from pydantic and argparse problems to an `ErrorReport`.
+
+`output` prints the reports. This module prints only the `ARGD_DEBUG` traceback, in `report_for`.
+"""
+
 import dataclasses
 import difflib
 import enum

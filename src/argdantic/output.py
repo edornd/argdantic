@@ -1,3 +1,9 @@
+"""
+Output formats and printers: JSON or human text for a result, an error or the version.
+
+A printer writes the report it gets and adds nothing to it. `check_format` rejects an unknown format.
+"""
+
 import json
 import sys
 from collections.abc import Mapping

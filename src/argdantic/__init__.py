@@ -1,3 +1,5 @@
+"""The public API of argdantic, as listed in `__all__`."""
+
 from importlib.metadata import version
 
 from argdantic.app import App, Arg, Flat
