@@ -44,7 +44,11 @@ line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "D213"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "D100", "D104", "D213"]
+
+[tool.ruff.lint.per-file-ignores]
+# a module docstring is required only in the package
+"!src/**" = ["D100", "D104"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

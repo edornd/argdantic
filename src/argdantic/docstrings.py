@@ -1,3 +1,5 @@
+"""Parse a Google-style docstring into a summary and a description for each parameter."""
+
 import re
 
 _SECTION_HEADER = re.compile(r"^(\w[\w ]*):\s*$")

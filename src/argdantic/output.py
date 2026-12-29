@@ -1,3 +1,9 @@
+"""
+Output formats and printers: JSON or human text for a result, an error or the version.
+
+A printer only writes what it gets. `errors` decides what goes in a report.
+"""
+
 import json
 import sys
 from collections.abc import Mapping

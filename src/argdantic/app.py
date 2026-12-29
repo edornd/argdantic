@@ -1,3 +1,11 @@
+"""
+Commands: registration, the argparse tree and the run.
+
+`App.command` turns a function signature into a `CommandSpec`. `App.__call__` builds the argparse tree, parses argv
+with pydantic-settings, validates the input with pydantic, calls the command and prints its result or error. Output
+formats belong to `output`, and error reports to `errors`.
+"""
+
 import argparse
 import functools
 import inspect

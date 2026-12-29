@@ -1,3 +1,9 @@
+"""
+Error types, and the mapping from pydantic and argparse problems to an `ErrorReport`.
+
+Nothing here prints. `output` prints the reports.
+"""
+
 import dataclasses
 import enum
 import os
