@@ -47,7 +47,7 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "D100", "D104", "D213"]
 
 [tool.ruff.lint.per-file-ignores]
-# a module docstring is required only in the package
+# only the package needs module docstrings
 "!src/**" = ["D100", "D104"]
 
 [tool.pytest.ini_options]

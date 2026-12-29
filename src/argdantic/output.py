@@ -1,7 +1,7 @@
 """
 Output formats and printers: JSON or human text for a result, an error or the version.
 
-A printer only writes what it gets. `errors` decides what goes in a report.
+A printer writes the report it gets and adds nothing to it. `check_format` rejects an unknown format.
 """
 
 import json

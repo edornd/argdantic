@@ -1,4 +1,4 @@
-"""The public API of argdantic: `App`, `Arg`, `CommandError`, `Flat` and `__version__`."""
+"""The public API of argdantic, as listed in `__all__`."""
 
 from importlib.metadata import version
 

@@ -1,7 +1,7 @@
 """
 Error types, and the mapping from pydantic and argparse problems to an `ErrorReport`.
 
-Nothing here prints. `output` prints the reports.
+`output` prints the reports. This module prints only the `ARGD_DEBUG` traceback, in `report_for`.
 """
 
 import dataclasses
