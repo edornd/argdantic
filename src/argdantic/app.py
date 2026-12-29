@@ -311,6 +311,22 @@ def _check_names(owners: list[tuple[str, str, bool]]) -> None:
         seen[name] = owner
 
 
+def _check_positional(param_name: str, annotation: Any, declared: FieldInfo, variadic: str | None) -> None:
+    """Reject a model, a positional after the list positional `variadic`, or many values outside a list, set or dict."""
+    if _model_class(annotation, optional=True) is not None:
+        raise TypeError(f"a positional cannot be a pydantic model, got parameter '{param_name}'")
+    if variadic is not None:
+        raise ValueError(
+            f"positional '{param_name}' follows the list positional '{variadic}', which must be the last one"
+        )
+    if not _is_variadic(declared.annotation) and _is_collection(declared.annotation):
+        # pydantic-settings gives it one value, so every run would fail
+        raise TypeError(
+            f"a positional with many values must be a typed list, set or dict, such as `list[str]`, "
+            f"got parameter '{param_name}'"
+        )
+
+
 def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
     fn_name = getattr(fn, "__name__", None)
     if fn_name is None:
@@ -340,18 +356,7 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
         declared = FieldInfo.from_annotated_attribute(annotation, field)
         positional = _POSITIONAL in declared.metadata
         if positional:
-            if _model_class(annotation, optional=True) is not None:
-                raise TypeError(f"a positional cannot be a pydantic model, got parameter '{param_name}'")
-            if variadic is not None:
-                raise ValueError(
-                    f"positional '{param_name}' follows the list positional '{variadic}', which must be the last one"
-                )
-            if not _is_variadic(declared.annotation) and _is_collection(declared.annotation):
-                # pydantic-settings gives it one value, so every run would fail
-                raise TypeError(
-                    f"a positional with many values must be a typed list, set or dict, such as `list[str]`, "
-                    f"got parameter '{param_name}'"
-                )
+            _check_positional(param_name, annotation, declared, variadic)
             variadic = param_name if _is_variadic(declared.annotation) else None
             # pydantic's error loc names the alias
             positionals.append(_raw_key(declared, param_name))

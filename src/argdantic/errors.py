@@ -315,9 +315,9 @@ def _holds_secret(annotation: Any, seen: frozenset[int] = frozenset()) -> bool:
     if isinstance(annotation, str | ForwardRef) or typing_objects.is_typealiastype(annotation):
         # the walk cannot evaluate this forward reference, and it can name a secret
         return True
-    if isinstance(annotation, type) and issubclass(annotation, SecretStr | SecretBytes | Secret):
-        return True
-    if get_origin(annotation) is Secret:
+    if get_origin(annotation) is Secret or (
+        isinstance(annotation, type) and issubclass(annotation, SecretStr | SecretBytes | Secret)
+    ):
         return True
     if (fields := _fields(annotation)) is not None:
         return any(_holds_secret(field, seen) for field in fields.values())
