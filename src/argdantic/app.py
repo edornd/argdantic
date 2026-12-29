@@ -20,6 +20,7 @@ from typing import Annotated, Any, NoReturn, TypeVar, Union, get_args, get_origi
 
 from pydantic import AliasChoices, AliasPath, BaseModel, Field, TypeAdapter, ValidationError, create_model
 from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 from pydantic_settings import (
     BaseSettings,
     CliPositionalArg,
@@ -234,18 +235,27 @@ def _is_flat(annotation: Any) -> bool:
     return get_origin(annotation) is Annotated and any(isinstance(m, FlatMarker) for m in annotation.__metadata__)
 
 
-def _flat_fields(
-    param_name: str,
-    model_class: type[BaseModel],
-    instance: BaseModel | None,
-) -> dict[str, Any]:
-    """The flag model's fields for a Flat parameter, keyed `<param>__<field>`, with the defaults the run uses."""
+def _flat_fields(param_name: str, model_class: type[BaseModel], param: ModelParam) -> dict[str, Any]:
+    """
+    The flag model's fields for a Flat parameter, keyed `<param>__<field>`, with the defaults the run uses.
+
+    A parameter with a default factory gives each field that factory, as pydantic-settings does for a nested model.
+    The flag model only builds the parser, so the factory never runs here, and no field shows as required.
+    """
+    instance = param.instance
+    factory = param.declared.default_factory
     fields = {}
     for name, info in model_class.model_fields.items():
         key = _raw_key(info, name)
+        if instance is not None:
+            default, default_factory = getattr(instance, name), None
+        elif factory is not None:
+            default, default_factory = PydanticUndefined, factory
+        else:
+            default, default_factory = info.default, info.default_factory
         field = FieldInfo.from_field(
-            info.default if instance is None else getattr(instance, name),
-            default_factory=info.default_factory if instance is None else None,
+            default,
+            default_factory=default_factory,
             alias=key,
             validation_alias=key,
             description=info.description,
@@ -361,7 +371,7 @@ def _build_spec(fn: Callable[..., Any], hints: SafetyHints) -> CommandSpec:
             owner = f"positional `{param_name}`" if positional else f"`{param_name}`"
             owners.extend((_kebab_case(name), owner, not positional) for name in _flag_names(declared, param_name))
             continue
-        flag_fields.update(_flat_fields(param_name, model_class, model_params[param_name].instance))
+        flag_fields.update(_flat_fields(param_name, model_class, model_params[param_name]))
         keys = [_raw_key(info, name) for name, info in model_class.model_fields.items()]
         owners.extend((_kebab_case(key), f"`{param_name}: Flat[{model_class.__name__}]`", True) for key in keys)
         flat[param_name] = frozenset(keys)
@@ -402,13 +412,30 @@ class Parser(argparse.ArgumentParser):
     """
     An ArgumentParser that raises its errors instead of printing usage and exiting.
 
-    It keeps the paragraphs of a description, which argparse joins into one by default.
+    It keeps the paragraphs of a description, which argparse joins into one by default. After `defer_required`,
+    nothing is required while parsing, but help still shows the required flags and groups as required.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("formatter_class", argparse.RawDescriptionHelpFormatter)
         super().__init__(*args, **kwargs)
-        self.required_flags: list[argparse.Action] = []
+        self._required_shown_items: list[argparse.Action | argparse._MutuallyExclusiveGroup] = []
+
+    def defer_required(self) -> None:
+        """
+        Let pydantic report a missing flag or positional as a `missing` field error, so one error lists all of them.
+
+        argparse rejects missing required values as text, before pydantic checks the other values. So no action or
+        mutually exclusive group stays required while parsing: argparse leaves the value unset, and pydantic reports
+        it. Help still shows the required flags and groups as required. The usage of a positional comes from
+        `nargs`, so it stays correct. argparse has no public way to list the actions and groups of a parser, so
+        this reads its private `_actions` and `_mutually_exclusive_groups`.
+        """
+        flags = [action for action in self._actions if action.required and action.option_strings]
+        groups = [group for group in self._mutually_exclusive_groups if group.required]
+        self._required_shown_items.extend([*flags, *groups])
+        for item in [*self._actions, *self._mutually_exclusive_groups]:
+            item.required = False
 
     def format_usage(self) -> str:
         with self._required_shown():
@@ -420,14 +447,14 @@ class Parser(argparse.ArgumentParser):
 
     @contextmanager
     def _required_shown(self) -> Generator[None]:
-        """Mark the required flags as required while help is written, so the usage line has no brackets for them."""
-        for action in self.required_flags:
-            action.required = True
+        """Mark the required flags and groups as required while help is written, so usage has no brackets for them."""
+        for item in self._required_shown_items:
+            item.required = True
         try:
             yield
         finally:
-            for action in self.required_flags:
-                action.required = False
+            for item in self._required_shown_items:
+                item.required = False
 
     def error(self, message: str) -> NoReturn:
         raise InputRejected(message)
@@ -470,22 +497,6 @@ def _flags(parser: argparse.ArgumentParser) -> list[str]:
         if not isinstance(action, argparse._HelpAction)
         for option in action.option_strings
     ]
-
-
-def _defer_required(parser: Parser) -> None:
-    """
-    Let pydantic report a missing flag or positional as a `missing` field error, so one error lists all of them.
-
-    argparse rejects a missing required value as text, and stops at the first. So no action stays required while
-    parsing: argparse leaves the value unset, and pydantic reports it. The required flags go to
-    `parser.required_flags`, so that help still shows them as required. The usage of a positional comes from `nargs`,
-    so it stays correct. argparse has no public way to list the actions of a parser, so this reads its private
-    `_actions`.
-    """
-    for action in parser._actions:
-        if action.required and action.option_strings:
-            parser.required_flags.append(action)
-        action.required = False
 
 
 def _tidy_help(parser: argparse.ArgumentParser) -> None:
@@ -644,7 +655,7 @@ class App:
                 allow_abbrev=False,
             )
             source = CliSettingsSource(child.flag_model, root_parser=subparser)
-            _defer_required(subparser)
+            subparser.defer_required()
             _tidy_help(subparser)
             subparser.set_defaults(_leaf=Leaf(child, source, _flags(subparser)))
 

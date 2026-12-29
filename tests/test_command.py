@@ -7,6 +7,7 @@ from typing import Annotated, Any
 import pytest
 from conftest import Run
 from pydantic import BaseModel, Field
+from pydantic_settings import CliMutuallyExclusiveGroup
 
 from argdantic import App, Arg, Flat
 from argdantic.app import CommandSpec, SafetyHints
@@ -304,6 +305,14 @@ class Size(BaseModel):
     unit: str = "px"
 
 
+SIZE_THREE_FACTORY = Field(default_factory=lambda: Size(size=3))
+
+
+class Source(CliMutuallyExclusiveGroup):
+    path: str | None = None
+    url: str | None = None
+
+
 def _required_app() -> App:
     app = App("demo")
 
@@ -312,6 +321,14 @@ def _required_app() -> App:
 
     @app.command
     def b(box: Flat[Size]) -> None: ...
+
+    @app.command
+    def c(box: Flat[Size] = SIZE_THREE_FACTORY) -> dict[str, Any]:
+        return box.model_dump()
+
+    @app.command
+    def d(src: Source) -> dict[str, Any]:
+        return src.model_dump()
 
     return app
 
@@ -347,3 +364,21 @@ def test_missing_required_flags_give_one_pydantic_error_after_help(run: Run) -> 
         ("cfg.size", "missing"),
         ("force", "missing"),
     ]
+
+
+def test_usage_line_shows_flat_fields_with_a_default_factory_in_brackets(run: Run) -> None:
+    app = _required_app()
+
+    result = run(app, ["c", "--help"])
+
+    assert _usage(result.out) == "usage: demo c [-h] [--size int] [--unit str]"
+    assert run(app, ["c"]).json() == {"size": 3, "unit": "px"}
+
+
+def test_required_exclusive_group_is_shown_but_not_enforced_by_argparse(run: Run) -> None:
+    app = _required_app()
+
+    result = run(app, ["d", "--help"])
+
+    assert _usage(result.out) == "usage: demo d [-h] (--src.path str | --src.url str)"
+    assert run(app, ["d"]).json() == {"path": None, "url": None}
