@@ -201,6 +201,19 @@ def test_human_error_ends_with_the_hint(run: Run) -> None:
 
 
 @pytest.mark.usefixtures("human")
+def test_human_error_shows_the_closest_flag(run: Run, notes_app: App) -> None:
+    outcome = run(notes_app, ["add", "--prio", "2"])
+
+    assert outcome == (
+        2,
+        "",
+        "Error (VALIDATION_ERROR): invalid input\n"
+        '  prio: unknown flag --prio (got "--prio", from flag)\n'
+        "Hint: did you mean --priority?\n",
+    )
+
+
+@pytest.mark.usefixtures("human")
 def test_human_error_shows_the_placement_hint(run: Run, notes_app: App) -> None:
     outcome = run(notes_app, ["add", "--json"])
 
@@ -334,7 +347,7 @@ def test_app_without_version_has_no_version_flag(run: Run, echo_app: App) -> Non
 
     assert outcome.code == 2
     assert outcome.json()["field_errors"][0]["code"] == "unknown_flag"
-    assert "hint" not in outcome.json()
+    assert outcome.json()["hint"] == "run the command with --help to list its flags"
 
 
 def test_mounted_app_version_adds_no_flag(run: Run, calls: list[str]) -> None:
