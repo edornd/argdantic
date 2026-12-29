@@ -312,7 +312,7 @@ def _check_names(owners: list[tuple[str, str, bool]]) -> None:
 
 
 def _check_positional(param_name: str, annotation: Any, declared: FieldInfo, variadic: str | None) -> None:
-    """Reject a model, a positional after the list positional `variadic`, or many values outside a list, set or dict."""
+    """Reject a model, a positional after the list positional `variadic`, or a collection that gets only one value."""
     if _model_class(annotation, optional=True) is not None:
         raise TypeError(f"a positional cannot be a pydantic model, got parameter '{param_name}'")
     if variadic is not None:
